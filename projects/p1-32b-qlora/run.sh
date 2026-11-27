@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# run.sh —— P1 的一键脚本：准备数据 → 20 步冒烟 → （确认后）正式训练
+#
+# 用法（实例里）：
+#   export MODEL=/workspace/models/Qwen2.5-32B-Instruct   # 或 HF/魔搭 id
+#   bash run.sh              # 冒烟 20 步
+#   STEPS=-1 bash run.sh     # 正式训练（epochs=1）
+#
+# 设计原则：**先花 15 分钟证明能跑，再花几小时证明效果好。**
+# 直接开正式训练然后 OOM，是最常见的烧积分方式。
+set -euo pipefail
+cd "$(dirname "$0")"
+
+MODEL="${MODEL:-}"
+DATA="${DATA:-/workspace/data/sft.jsonl}"
+OUT="${OUT:-/workspace/out/qlora}"
+STEPS="${STEPS:-20}"
+LIMIT="${LIMIT:-5000}"
+DATASET="${DATASET:-m-a-p/COIG-CQIA}"
+
+[ -z "$MODEL" ] && { echo "[fail] 请先 export MODEL=<模型目录或 id>"; exit 1; }
+
+echo "== 0/3 环境检查 =="
+python - <<'PY'
+import torch, sys
+if not torch.cuda.is_available() or torch.version.hip is None:
+    sys.exit("[fail] 不是 ROCm 版 torch，或看不到 GPU。重开实例，别 pip install torch。")
+p = torch.cuda.get_device_properties(0)
+print(f"  {p.name} | {getattr(p,'gcnArchName','?')} | {p.total_memory/1024**3:.1f} GB")
+print(f"  torch {torch.__version__} | hip {torch.version.hip}")
+PY
+echo "  模型: $MODEL"
+
+echo "== 1/3 数据 =="
+if [ -f "$DATA" ]; then
+  echo "  已有 $DATA（$(wc -l < "$DATA") 条），跳过准备"
+else
+  python prep_data.py --dataset "$DATASET" --limit "$LIMIT" --out "$DATA" || {
+    echo "[warn] 下载失败。改用本地文件：python prep_data.py --local <文件路径> --out $DATA"
+    exit 1
+  }
+fi
+head -2 "$DATA"
+
+echo "== 2/3 冒烟（${STEPS} 步）=="
+python train_qlora.py --model "$MODEL" --data "$DATA" --max_steps "$STEPS" --out "${OUT}-smoke"
+
+if [ "$STEPS" -gt 0 ]; then
+  echo
+  echo "  冒烟通过。检查两件事再跑正式的："
+  echo "    1) 打印的峰值显存离 48 GB 还有多少余量（<4 GB 要降 batch 或 max_length）"
+  echo "    2) loss 有没有在动（不动通常是 lr 太小或数据格式错）"
+  echo
+  echo "  正式训练：STEPS=-1 bash run.sh"
+  echo "  做完销毁：rcc instance delete --yes"
+else
+  echo "== 3/3 完成 =="
+  echo "  适配器在 $OUT，run_meta.json 是这次的复现记录。"
+  echo "  下一步：把 run_meta.json 抄进 docs/notes/，销毁实例。"
+fi

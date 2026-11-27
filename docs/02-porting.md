@@ -31,6 +31,11 @@
 
 > 第 9 条决定了方法论要改：**在 ncu 上你是"测量驱动"，在 gfx1100 上你必须回到"模型驱动"——
 > 先算理论天花板，再看实测占峰值的比例，差异用微基准去归因。** 这反而更像资深工程师的做法。
+>
+> 补一刀：**gfx1100 上根本没有现成的 roofline 工具**。`Radeon GPU Profiler` 只做 DX12/Vulkan，
+> 不覆盖 HIP compute；`ROCm Compute Profiler`（原 Omniperf）只支持 Instinct，RDNA 还在开发。
+> 所以"自建小型 micro-benchmark + 手算 roofline"不是退路，**是这条路上的正解**——也是你能写进
+> 简历的差异点。
 
 ---
 

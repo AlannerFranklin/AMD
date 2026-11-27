@@ -1,0 +1,11 @@
+# 云实例里额外需要的包（每次开机 bootstrap.sh 会重装）
+#
+# 绝对不要在这里写 torch！
+# 镜像自带 ROCm 版 PyTorch，pip 装一个 CUDA 版会把 GPU 弄没。
+#
+# 需要什么加什么，保持精简——每次开机都要重装一遍，装得越多开机越慢、
+# 越容易在计费的机器上等 pip。
+
+numpy
+pandas
+matplotlib

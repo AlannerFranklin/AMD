@@ -1,0 +1,33 @@
+# 实验结果：只把要讲故事的 CSV/JSON 提交，大产物不入库
+results/*
+!results/.gitkeep
+*.log
+*.png
+!docs/**/*.png
+
+# 模型权重（永远在 /workspace/models，不进 Git）
+models/
+*.safetensors
+*.gguf
+*.bin
+
+# 代码产物
+build/
+*.o
+*.so
+*.ptx
+*.hsaco
+*.s
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# 编辑器
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

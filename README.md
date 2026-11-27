@@ -44,15 +44,27 @@ python /workspace/AMD/tools/probe.py        # 设备卡 + 实测带宽/算力，
 
 ---
 
-## 三个项目（详见 [docs/03-projects.md](docs/03-projects.md)）
+## 主计划（详见 [docs/05-plan-300h.md](docs/05-plan-300h.md)）
 
-| 项目 | 一句话 | GPU 小时 | 为什么值得做 |
-|---|---|---|---|
-| **P1 · CUDA→HIP 六算子迁移与 RDNA3 对标** | 把 [cuda-kernel-optimization](../../cuda-kernel-optimization/README.md) 搬到 gfx1100，重做 roofline，含 **WMMA 重写 matmul** | 37 | 你手上有现成素材，别人抄不走；面试能讲"为什么同一段代码在两种架构上差 1.8 倍" |
-| **P2 · 48 GB 单卡推理优化** | Qwen3-8B / 32B-AWQ 端到端 serving 调优，每步独立加速比 | 30 | 对口需求量最大的岗位，48 GB 刚好能装 32B 4bit 做真实验证 |
-| **P3 · 上游贡献** | 一个 merged PR 或一个被 maintainer 回复的 issue | 10 | 简历上唯一能"点开看"的证据 |
+额度 300–500 小时，目标是 **32B 微调 + 70B 量化部署**。主线是 48 GB 单卡的 LLM 工程闭环：
 
-应急版（只有 40 小时）：matmul + reduction 的 WMMA 迁移 + 8B 推理两个旋钮 + 一个 issue。
+| 阶段 | 内容 | 小时 |
+|---|---|---|
+| S0 | 环境验证、probe 基线 | 8 |
+| S1 | 官方课程刷分（只认真学量化 + LLM 架构 + 智能体入门） | 12 |
+| S2 | **32B QLoRA 微调**（公开数据集） | 60 |
+| S3 | **70B 4bit 单卡部署**（边界实测） | 60 |
+| S4 | 量化与精度权衡（≤14B 自量化 + 32B/70B 现成权重） | 45 |
+| S5 | 服务化压测（vLLM vs SGLang） | 35 |
+| S6 | 跨架构算子对照（可选，只做 matmul WMMA） | 12 |
+| S7 | Agent × kernel 探索（可选，AMD AKA 方向） | 40 |
+| S8 | ROCm 认证 + 作品集 | 15 |
+
+**能力边界先算清**：32B BF16 = 64 GB 装不下 → 只能 QLoRA；70B 4bit ≈ 40 GB 能部署 →
+但自己做量化的上限是 ≤14B。详见 [05-plan-300h.md §2](docs/05-plan-300h.md)。
+
+> 旧的 100 小时方案（[03-projects.md](docs/03-projects.md) + [04-roadmap.md](docs/04-roadmap.md)）
+> 保留作应急版：只够 1/3 时间时的砍法。
 
 ---
 
@@ -63,8 +75,10 @@ docs/
   00-facts.md        这张卡是什么、积分经济学、48GB 容量表
   01-playbook.md     用卡手册：八步会话、三种工作姿势、省积分、踩坑表
   02-porting.md      CUDA→HIP 差异清单（九条硬差异）+ 逐算子迁移卡
-  03-projects.md     三个项目的范围、步骤、验收、简历句、面试故事
-  04-roadmap.md      12 周排期与每周检查点
+  03-projects.md     【旧】100 小时版三个项目（应急用）
+  04-roadmap.md      【旧】100 小时版 12 周排期
+  05-plan-300h.md    ★ 主计划：300 小时、能力边界、课程策略、阶段验收
+  ONEPAGER.md        一页纸速览（发给手机看的那份）
   ledger.md          积分台账（每次会话记一行）
   notes/             随手笔记（写文章和简历的原料）
   research/          三份调研原文：平台与接入 / ROCm 生态 / 岗位与面试考点

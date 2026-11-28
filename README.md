@@ -23,6 +23,14 @@
 
 ---
 
+## ⭐ 明天从这里开始
+
+**新实例开机 → 照 [docs/11-tomorrow-start-here.md](docs/11-tomorrow-start-here.md) 一步步做。**
+里面有：启动表单怎么选、为什么必须用临时盘（持久盘只有 25 GiB，放不下模型）、
+从零到"微调前后对照"的完整命令、决策树、关机前三件事、以及今天所有被证伪的判断。
+
+---
+
 ## 30 秒读懂现在的局面
 
 | 你以为的 | 实际的 |
@@ -96,6 +104,7 @@ docs/
   07-model-ids.md    已验证可用的模型仓库（32B/70B/14B，含大小与用途）
   09-optimization-backlog.md  ★ 问题清单与优化路线（每条都可做成项目）
   10-rocm-certified.md  ★ ROCm 官方认证：5 模块 + 500 积分 + 你的备考路线
+  11-tomorrow-start-here.md  ★★ 新实例启动手册（明天先看这个）
   ONEPAGER.md        一页纸速览（发给手机看的那份）
   ledger.md          积分台账（每次会话记一行）
   notes/             随手笔记（写文章和简历的原料）

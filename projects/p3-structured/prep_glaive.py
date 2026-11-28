@@ -1,21 +1,18 @@
-"""prep_glaive.py —— 从 Glaive Function Calling v2 抽"单轮函数调用"样本。
+"""prep_glaive.py —— 从 Glaive Function Calling v2 抽"函数调用"样本。
 
-设计要点（为什么这样抽）：
-  1. **只取第一轮就是 function call 的样本**：多轮里含 FUNCTION RESPONSE，输入输出不干净，
-     而且评估时要模拟环境返回值，复杂且易错。
-  2. **把目标统一成纯 JSON**：`{"name": ..., "arguments": {...}}`。
-     原始格式是 `<functioncall> {"name": ..., "arguments": "<JSON 字符串>"}`，
-     嵌套字符串会让评估变复杂；统一成 dict 后可以直接做字典精确匹配。
-  3. **system（可用函数定义）放进 messages**，保持任务真实。
-  4. **按 hash 切分 train/test**，保证两者不重叠、可复现。
-
-注：解析 JSON 用的是**括号配对扫描**，不是正则 `\\{.*?\\}`。
-正则遇到嵌套结构（`{"name":x,"arguments":{...}}`）只会匹配到内层第一个 `}`，
-会把 90% 的样本误判为"解析失败"而丢弃 —— 这是第一版的真实 bug（5000 条只剩 54 条）。
+设计要点：
+  1. **允许多轮**：把"第一次函数调用之前的对话"整段作为输入（USER 轮 + 前面的 ASSISTANT 文字回复），
+     目标仍是那次调用的纯 JSON。第一版只取"第一轮就是调用"的样本，保留率只有 0.7%
+     —— 因为 Glaive 里大量样本先寒暄/拒绝，到第二轮才调用。
+  2. **目标统一成纯 JSON** `{"name": ..., "arguments": {...}}`：丢掉 `<functioncall>` 包装和
+     arguments 的嵌套字符串，评估才能做严格字典相等。
+  3. **system（可用函数定义）保留**，任务才真实。
+  4. **按 hash 切分 train/test**，不重叠、可复现。
 
 用法：
-    python prep_glaive.py --limit 5000 --out-train /workspace/data/glaive_train.jsonl \
-        --out-test /workspace/data/glaive_test.jsonl --test-ratio 0.1
+    python prep_glaive.py --limit 20000 \
+        --out-train /workspace/data/glaive_train.jsonl \
+        --out-test  /workspace/data/glaive_test.jsonl --test-ratio 0.1
 """
 import argparse
 import hashlib
@@ -23,104 +20,85 @@ import json
 import os
 import re
 
-ASSISTANT_RE = re.compile(r"ASSISTANT:\s*(.*?)(?=USER:|FUNCTION RESPONSE:|$)", re.S)
-USER_RE = re.compile(r"USER:\s*(.*?)(?=ASSISTANT:|$)", re.S)
+# 按 USER / ASSISTANT / FUNCTION RESPONSE 三个标记切段
+SEG_RE = re.compile(r"(USER|ASSISTANT|FUNCTION RESPONSE)\s*:\s*", re.S)
 FC_TAG = "<functioncall>"
 
 
-def find_json_object(s, start=0):
-    """从 s[start:] 里找第一个完整的 JSON 对象（括号配对 + 字符串转义处理）。"""
-    i = s.find("{", start)
-    while i != -1:
-        depth = 0
-        in_str = False
-        esc = False
-        for j in range(i, len(s)):
-            c = s[j]
-            if in_str:
-                if esc:
-                    esc = False
-                elif c == "\\":
-                    esc = True
-                elif c == '"':
-                    in_str = False
-            else:
-                if c == '"':
-                    in_str = True
-                elif c == "{":
-                    depth += 1
-                elif c == "}":
-                    depth -= 1
-                    if depth == 0:
-                        chunk = s[i:j + 1]
-                        try:
-                            return json.loads(chunk)
-                        except json.JSONDecodeError:
-                            break          # 这一段不合法，往后找下一个 '{'
-        i = s.find("{", i + 1)
-    return None
+def parse_call(text):
+    """从一段 ASSISTANT 文本里解析出 {"name":..., "arguments":{...}}。
 
-
-def first_turn_is_call(chat):
-    """返回 (user_text, target_dict) 或 None。
-
-    只接受：第一个 USER 之后紧跟第一个 ASSISTANT，且该 ASSISTANT 含 function call。
+    用 json.raw_decode 逐个候选对象尝试，并要求 name 不含空格
+    （内层 arguments 里的 {"name": "John Doe"} 会被这条规则排除）。
     """
-    u = USER_RE.search(chat)
-    if not u:
-        return None
-    user_text = u.group(1).strip()
-    if not user_text:
-        return None
-
-    a = ASSISTANT_RE.search(chat, u.end())
-    if not a:
-        return None
-    a_text = a.group(1).strip()
-
-    pos = a_text.find(FC_TAG)
+    pos = text.find(FC_TAG)
     if pos == -1:
         return None
-
-    # 用真正的 JSON 解析器逐个尝试，挑"看起来像函数调用"的那个对象。
-    # 判据：有 name、name 不含空格（'John Doe' 这种是内层 arguments，不是函数名）。
-    # 这一步是必须的：手写括号扫描在双重转义（\\"）上会判错并回退到内层对象。
-    raw = None
     dec = json.JSONDecoder()
-    idx = a_text.find("{", pos)
+    idx = text.find("{", pos)
     while idx != -1:
         try:
-            obj, _end = dec.raw_decode(a_text[idx:])
+            obj, _ = dec.raw_decode(text[idx:])
         except json.JSONDecodeError:
             obj = None
         if isinstance(obj, dict):
             nm = obj.get("name")
             if isinstance(nm, str) and nm.strip() and " " not in nm.strip():
-                raw = obj
-                break
-        idx = a_text.find("{", idx + 1)
-    if raw is None:
-        return None
+                args = obj.get("arguments")
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args) if args.strip() else {}
+                    except json.JSONDecodeError:
+                        return None
+                if args is None:
+                    args = {}
+                if not isinstance(args, dict):
+                    return None
+                return {"name": nm.strip(), "arguments": args}
+        idx = text.find("{", idx + 1)
+    return None
 
-    name = raw.get("name")
-    args = raw.get("arguments")
-    if not name:
-        return None
-    if isinstance(args, str):
-        try:
-            args = json.loads(args) if args.strip() else {}
-        except json.JSONDecodeError:
-            return None
-    if args is None:
-        args = {}
-    if not isinstance(args, dict):
-        return None
 
-    return user_text, {"name": name, "arguments": args}
+def segments(chat):
+    """把 chat 切成 [(role, text), ...]。"""
+    parts = SEG_RE.split(chat)
+    out = []
+    i = 1
+    while i + 1 < len(parts):
+        out.append((parts[i].lower(), parts[i + 1].strip()))
+        i += 2
+    return out
+
+
+def to_sample(row):
+    """返回 (messages, target) 或 None。允许调用发生在前几轮之后。"""
+    segs = segments(row.get("chat", ""))
+    messages = []
+    for role, text in segs:
+        if not text:
+            continue
+        if role == "function response":
+            break                      # 首次调用之后的环境返回，不要
+        if role == "user":
+            messages.append({"role": "user", "content": text})
+        elif role == "assistant":
+            target = parse_call(text)
+            if target is not None:
+                if not any(m["role"] == "user" for m in messages):
+                    return None
+                messages.append({"role": "assistant",
+                                 "content": json.dumps(target, ensure_ascii=False)})
+                sys_msg = (row.get("system") or "").strip()
+                if sys_msg:
+                    messages.insert(0, {"role": "system", "content": sys_msg})
+                return messages, target
+            # 不是调用的 assistant 回复：作为上下文保留
+            if len(text) <= 800:
+                messages.append({"role": "assistant", "content": text})
+    return None
 
 
 def h_split(key, ratio):
-    """稳定切分：同一 key 永远落到同一边。"""
     h = int(hashlib.md5(key.encode("utf-8")).hexdigest()[:8], 16) / 0xFFFFFFFF
     return h < ratio
 
@@ -128,7 +106,7 @@ def h_split(key, ratio):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dataset", default="glaiveai/glaive-function-calling-v2")
-    ap.add_argument("--limit", type=int, default=5000, help="最多处理多少原始样本")
+    ap.add_argument("--limit", type=int, default=20000, help="最多处理多少原始样本（全量约 113000）")
     ap.add_argument("--test-ratio", type=float, default=0.1)
     ap.add_argument("--out-train", default="/workspace/data/glaive_train.jsonl")
     ap.add_argument("--out-test", default="/workspace/data/glaive_test.jsonl")
@@ -150,26 +128,17 @@ def main():
     try:
         for i in range(n):
             row = ds[i]
-            got = first_turn_is_call(row.get("chat", ""))
+            got = to_sample(row)
             if not got:
                 dropped += 1
                 continue
-            user_text, target = got
-            key = user_text[:200] + "|" + target["name"]
+            messages, target = got
+            key = json.dumps(messages[:-1], ensure_ascii=False, sort_keys=True)
             if key in seen:
                 dropped += 1
                 continue
             seen.add(key)
-
-            msgs = []
-            sys_msg = (row.get("system") or "").strip()
-            if sys_msg:
-                msgs.append({"role": "system", "content": sys_msg})
-            msgs.append({"role": "user", "content": user_text})
-            msgs.append({"role": "assistant",
-                         "content": json.dumps(target, ensure_ascii=False)})
-            rec = json.dumps({"messages": msgs}, ensure_ascii=False) + "\n"
-
+            rec = json.dumps({"messages": messages}, ensure_ascii=False) + "\n"
             if h_split(key, args.test_ratio):
                 ftest.write(rec)
                 te += 1
@@ -183,14 +152,13 @@ def main():
         ftrain.close()
         ftest.close()
 
-    rate = kept / n if n else 0
-    print(f"\n完成：保留 {kept} 条（丢弃 {dropped}），保留率 {rate:.1%}")
+    print(f"\n完成：保留 {kept} 条（丢弃 {dropped}），保留率 {kept/max(n,1):.1%}")
     print(f"  train {tr} -> {args.out_train}")
     print(f"  test  {te} -> {args.out_test}")
     if tr < 300:
-        print("\n[warn] 训练集不足 300 条，先加大 --limit（比如 20000）再训练。")
+        print("\n[warn] 训练集不足 300 条，加大 --limit 再来。")
     print("\n下一步（必须）：审计训练集")
-    print(f"  python tools/audit_dataset.py --data {args.out_train} --show 2")
+    print(f"  python tools/audit_dataset.py --data {args.out_train} --show 3")
 
 
 if __name__ == "__main__":

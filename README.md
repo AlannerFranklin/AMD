@@ -94,6 +94,7 @@ docs/
   04-roadmap.md      【旧】100 小时版 12 周排期
   05-plan-300h.md    ★ 主计划：300 小时、能力边界、课程策略、阶段验收
   07-model-ids.md    已验证可用的模型仓库（32B/70B/14B，含大小与用途）
+  09-optimization-backlog.md  ★ 问题清单与优化路线（每条都可做成项目）
   ONEPAGER.md        一页纸速览（发给手机看的那份）
   ledger.md          积分台账（每次会话记一行）
   notes/             随手笔记（写文章和简历的原料）
@@ -102,6 +103,9 @@ tools/
   rc.ps1             本地：实例生命周期（Windows）
   bootstrap.sh       实例内：依赖 + 代码 + 环境卡
   probe.py           实例内：实测带宽与算力
+  vram_probe.py      实例内：测容器实际可用显存
+  alive.sh           实例内：判进程在算还是卡死（不依赖进度条）
+  watch_training.sh  实例内：另一个终端实时看训练进度
 projects/            P1/P2 的代码（待开工）
 ```
 

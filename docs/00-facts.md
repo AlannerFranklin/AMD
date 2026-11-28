@@ -101,3 +101,20 @@ LoRA 微调：7B/14B 用 BF16 LoRA 可行；32B 要 QLoRA 4bit；70B 别在单�
 - 硬件参数与 gfx1100 微架构细节：出自 AMD 官方 RDNA3 kernel 优化资料
   （`amd-agi/agentkernelarena` 的 RDNA3/gfx1100 cheat sheet），**高**。
 - 具体到你账号的规格、余额、镜像小版本：**只能开机实测**，文档不写。
+## 实例硬限制（2026-11-28 实测，比官方文档更重要）
+
+这些是文档里没写、但会直接把实例搞死的限制：
+
+| 限制 | 表现 | 应对 |
+|---|---|---|
+| **`/workspace` 100 GiB 是硬上限** | 超过就被平台回收，实例直接消失 | 下载前 `df -h /workspace`；**一次只放一个模型** |
+| **不能加 swap** | `swapon` 报 `Operation not permitted`（无 CAP_SYS_ADMIN） | 别建 swapfile，它只会白占几十 G 把盘打穿 |
+| **不能 ptrace** | `py-spy` 报 `Permission denied` | 判活用 `/proc/<pid>/stat` 的 `utime` |
+| **内存装不下 66 G 的 FP16 32B** | 现场量化卡在 `Loading weights 87%`，随后实例挂掉 | 用预量化 4bit 权重（19 G），见 [07-model-ids.md](07-model-ids.md) |
+| **SSH 禁端口转发** | VS Code Remote-SSH 连不上 | 代码走 git 同步；单文件可用 jsdelivr |
+| **GitHub 不稳定** | `GnuTLS recv error (-110)`，重试 2–3 次通常能过 | 配 `http.version HTTP/1.1`；不要用 ghfast 那类隧道代理（403） |
+| **HuggingFace 慢/超时** | transformers 加载时无输出像卡住 | `HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1`；数据/模型全走 ModelScope |
+
+实测版本：`python 3.12` / `torch 2.10.0+rocm7.2.4` / `hip 7.2.53211` /
+`trl 1.19.0` / `transformers 5.24.0` / `peft 0.22.0`，显卡 `gfx1100` 48.0 GB。
+踩坑全记录见 [notes/2026-11-28-troubleshooting.md](notes/2026-11-28-troubleshooting.md)。

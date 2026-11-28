@@ -1,85 +1,75 @@
-# P1 · 48 GB 单卡 QLoRA 微调 32B
+# P1 · 48 GB 单卡 QLoRA 微调（32B）
 
-> 目标：**先在 40 分钟内证明能跑，再花几小时证明效果好。**
-> 直接开正式训练然后 OOM，是最常见的烧积分方式。
+> 状态：**已在本机实例跑通链路**（1.5B 冒烟通过；32B 预量化权重加载进显存并进入训练）。
+> 关键前提：**必须用预量化 4bit 权重**，不要现场量化 FP16 的 66 GB 权重——内存撑不住，
+> 详见 [../../docs/notes/2026-11-28-troubleshooting.md](../../docs/notes/2026-11-28-troubleshooting.md)。
 
-## 为什么必须是 QLoRA
+## 为什么是 QLoRA + 预量化
 
-| 方案 | 32B 显存 | 48 GB 单卡 |
+| 方案 | 需要的内存/显存 | 结果 |
 |---|---|---|
-| BF16 全参训练 | 权重 64 GB + 优化器状态 ≈ 250 GB | ❌ |
-| BF16 LoRA | 权重 64 GB | ❌ 装不下 |
-| **4bit QLoRA** | 权重 ≈ 18 GB + 激活/优化器 ≈ 6–10 GB | ✅ 约 25–30 GB |
+| 32B BF16 全参 | 权重 64 G + 优化器 ≈ 250 G | ❌ |
+| 32B BF16 LoRA | 权重 64 G | ❌ 装不下 |
+| 32B 现场量化（FP16 → 4bit） | **66 G 先进内存** | ❌ 卡在加载 87%，实例挂掉 |
+| **32B 预量化 4bit（19 G）+ QLoRA** | 权重 19 G → 显存 ≈ 18 G | ✅ 正常 |
 
-gfx1100 **没有 FP8 硬件**，所以量化就停在 4bit（NF4），计算用 bf16。别去追 FP8。
+gfx1100 **没有 FP8 硬件**，量化就停在 4bit NF4，计算用 bf16。
 
-## 40 分钟跑通
+## 跑通步骤
 
 ```bash
-# 1) 起实例：镜像选 Unsloth · Fine-tuning（自带 bnb/peft/trl）
-#    或 PyTorch · Stable（自己 pip 装 peft trl datasets，别装 torch）
+# 0) 环境（新实例每次都要）
+mkdir -p /workspace/{models,data,logs,out}
+pip install -q --no-cache-dir peft accelerate datasets bitsandbytes trl modelscope
+cd /workspace && git clone https://github.com/AlannerFranklin/AMD.git AMD   # 失败就重试 3-5 次
 
-# 2) 进项目
+# 1) 磁盘自检（100 GiB 是硬上限，超了实例会被回收）
+df -h /workspace
+
+# 2) 只下 19 G 的预量化权重
+modelscope download --model unsloth/Qwen2.5-32B-Instruct-bnb-4bit \
+  --local_dir /workspace/models/Qwen2.5-32B-bnb4bit
+
+# 3) 跑（先 20 步）
 cd /workspace/AMD/projects/p1-32b-qlora
+export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+export MODEL=/workspace/models/Qwen2.5-32B-bnb4bit
+export DATA=/workspace/data/sft.jsonl
+LIMIT=500 bash run.sh
 
-# 3) 拿模型（选一条）
-export MODEL=Qwen/Qwen2.5-32B-Instruct                  # 外网通时
-export MODEL=/workspace/models/Qwen2.5-32B-Instruct     # 已用 modelscope 下载好时
-
-# 4) 先冒烟：20 步，证明 pipeline 通
-bash run.sh
-
-# 5) 看显存和 loss 都正常，再跑正式
+# 4) 通过后正式跑一个 epoch
 STEPS=-1 bash run.sh
 ```
 
-模型下载（外网不通时用魔搭）：
+## 怎么判断它在正常跑（不要看进度条）
+
+`Loading weights 0/771` 停住是**假警报**——tqdm 在这个环境不刷新。真正的判据：
 
 ```bash
-pip install -U modelscope
-modelscope download --model Qwen/Qwen2.5-32B-Instruct --local_dir /workspace/models/Qwen2.5-32B-Instruct
+P=$(pgrep -f train_qlora.py | head -1)
+cat /proc/$P/stat | awk '{print "utime="$14}'; sleep 10; cat /proc/$P/stat | awk '{print "utime="$14}'
+# 10 秒涨 ~1000 ticks（=10 秒 CPU）→ 一个核跑满 → 在算
 ```
 
-> 32B 的 BF16 权重约 64 GB，**25 GB 的持久 workspace 放不下**。三条路：
-> ① 用 100 GB 档；② 只留 4bit 量化版本（约 18 GB）；③ 每次开机重下（慢，且吃积分）。
-> 建议 ①，一次配好长期用。
+再配合状态栏：**VRAM ≈ 37%（≈17.7 G）、GPU 100%、RAM 70%** 就是健康。
+每 5 步才打一行 loss，第一行要等 3–8 分钟。
 
-## 显存怎么分配（心里要有这张表）
+## 验收数（每个都要记进 `docs/notes/`）
 
-| 项 | 32B QLoRA 大致占用 |
+- loss 首值（**应在 1.5–3**；10 以上或 nan 说明 4bit 权重解读错了）
+- loss 末值 / 是否在下降
+- 峰值显存（`run_meta.json` 里的 `peak_vram_gb`）
+- 每步耗时（`x s/it`）→ 用来估正式训练预算
+
+## 踩坑速查
+
+| 现象 | 处理 |
 |---|---|
-| 4bit 权重 | ≈ 18 GB |
-| LoRA 参数 + 优化器状态 | ≈ 1–2 GB（r=16 全 linear） |
-| 激活（bs=1, seq=2048, 开梯度检查点） | ≈ 3–5 GB |
-| CUDA/ROCm 上下文与碎片 | ≈ 2–3 GB |
-| **合计** | **≈ 25–30 GB**，余量够你加 batch 或加序列长度 |
+| `Config name is missing` | `CONFIG=coig_pc`（或 wiki / zhihu / finance…） |
+| `warmup_ratio` 之类 TypeError | 脚本已按版本动态构造参数，更新代码即可 |
+| `GnuTLS recv error` | 重试 3–5 次；`git config --global http.version HTTP/1.1` |
+| 加载时无声很久 | `HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1` |
+| 盘满 / 实例消失 | `df -h /workspace`；`rm -f /workspace/swapfile`；一次只放一个模型 |
+| `py-spy` Permission denied | 容器禁 ptrace，改用 `utime` 判活 |
 
-调参优先级：**先加 seq（2048 → 4096）**，再加 batch（1 → 2 → 4），最后才动 LoRA rank。
-每次只动一个，并把峰值显存记下来——这张曲线本身就是交付物。
-
-## 常见报错
-
-| 报错 | 原因 | 处理 |
-|---|---|---|
-| `torch.cuda.is_available()` False | 装了 CUDA 版 torch | 重开实例；requirements 里删掉 torch |
-| `bnb` 相关 ImportError | 镜像没带 bitsandbytes | 用 Unsloth 镜像，或 `pip install bitsandbytes`（ROCm 版） |
-| 显存 OOM 在第一步 | 序列太长或一次加载了 fp32 | `--max_length 1024`、确认 `torch_dtype=bfloat16` |
-| loss 一直是常数 | 数据渲染错（模板不对/空 assistant） | `head -2 sft.jsonl` 人工看；检查 `apply_chat_template` 输出 |
-| 下载卡住 | HF 不通 | 用 `HF_ENDPOINT=https://hf-mirror.com` 或魔搭 |
-| 训练极慢 | 没开梯度检查点或 seq 过长 | 确认 `gradient_checkpointing=True` |
-
-## 必须留下的证据（不然这段 GPU 时间白花）
-
-1. `run_meta.json`（脚本自动生成）：样本数 / max_length / 有效 batch / LoRA r / lr / **峰值显存** / 首末 loss
-2. 一张**显存-序列长度**曲线（seq 1024/2048/4096 各跑 20 步，记峰值）
-3. 一张**吞吐-有效 batch**曲线（bs×accum 组合）
-4. 一次真实的 OOM 或异常，以及你怎么定位的（这条比成功记录值钱）
-
-## 和"别人也做微调"的区别在哪
-
-不是"我微调了 32B"，而是：
-
-- **显存预算表**：为什么 32B 只能 QLoRA，18 GB 权重之后剩下的 30 GB 花在哪；
-- **边界**：seq 提到多少、batch 提到多少会崩，崩的时候报什么错；
-- **跨栈对照**（可选，1–2 小时）：把同一份数据、同一个 adapter 配置在本机 16 GB 卡上跑 7B，
-  对比"每 GB 显存能换多少吞吐"——这是别人写不出来的那句话。
+完整清单见 [../../docs/notes/2026-11-28-troubleshooting.md](../../docs/notes/2026-11-28-troubleshooting.md)。

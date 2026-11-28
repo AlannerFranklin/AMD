@@ -73,3 +73,30 @@ cat /proc/$P/stat | awk '{print "utime="$14}'; sleep 10; cat /proc/$P/stat | awk
 | `py-spy` Permission denied | 容器禁 ptrace，改用 `utime` 判活 |
 
 完整清单见 [../../docs/notes/2026-11-28-troubleshooting.md](../../docs/notes/2026-11-28-troubleshooting.md)。
+## 三种运行模式（按"要速度还是要规模"选）
+
+| 模式 | 命令 | 显存 | 速度 | 用在什么时候 |
+|---|---|---|---|---|
+| **32B QLoRA** | `FOUR_BIT=1`（默认） | ≈ 18 G | **约 5 分钟/步**（实测） | 验证"32B 在这张卡上到底行不行"，或只跑几十步做证据 |
+| **14B BF16 LoRA** | `FOUR_BIT=0` | ≈ 36–40 G | 快一个数量级（待实测） | **真正跑量训练**用这个 |
+| 冒烟 | `MODEL=1.5B` | ≈ 2 G | 2.67 s/it | 换镜像/改代码后验证链路 |
+
+QLoRA 慢的根因：RDNA3 上 bitsandbytes 的 4bit 反量化没有针对性 kernel，每次 forward 都要把权重解压一遍。
+**这不是配置问题，是这张卡 + 这个量化栈的物理事实**——它本身就是一条可交付的实测结论。
+
+## 四个环境变量开关
+
+| 变量 | 默认 | 作用 |
+|---|---|---|
+| `FOUR_BIT` | `1` | `1`=QLoRA 4bit 底座；`0`=BF16 + LoRA（14B 上更快） |
+| `MAXLEN` | `2048` | 序列长度；显存或速度紧张时降到 `1024` |
+| `LOG_STEPS` | `5` | 每多少步打一行 loss；**调试时设 1**，否则 5 步才一行、几十步内看不到任何输出 |
+| `DEVICE_MAP` | `single` | 加载卡住时改 `auto`，走另一条加载路径 |
+
+**调试三件套**（想看效果、又不想等 5 分钟一行）：
+
+```bash
+LOG_STEPS=1 MAXLEN=1024 STEPS=3 LIMIT=200 bash run.sh
+```
+
+3 步、每步一行 loss、序列减半 —— 几分钟内就能拿到 loss 首值和真实 `s/it`。

@@ -114,9 +114,12 @@ def main():
         quantization_config=bnb,
         device_map={"": 0} if args.device_map == "single" else "auto",
         torch_dtype=torch.bfloat16,
-        low_cpu_mem_usage=True,
+        # LEGACY_LOAD=1 走旧式顺序加载：绕开 transformers 5.x 的多线程物化路径
+        # （在 ROCm 上实测会死锁：4 个 worker 卡在 _materialize_copy，显存不再增长）
+        low_cpu_mem_usage=(os.environ.get("LEGACY_LOAD") != "1"),
         trust_remote_code=True,
     )
+    print("[加载] from_pretrained 返回" + ("（LEGACY_LOAD=1 顺序加载）" if os.environ.get("LEGACY_LOAD") == "1" else "（多线程物化）"), flush=True)
     mem("加载完底座权重")
     if use_4bit:
         model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)

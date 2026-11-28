@@ -17,7 +17,21 @@
 - **优化方向**：流式量化（逐层 dequant→quant→释放）、把 FP16 权重放磁盘 + mmap 逐层读、
   或干脆在别处量化好再用。
 
-### A2 预量化 4bit 加载异常慢（P0，待解决）
+### A2 预量化 4bit 加载异常慢（P0，**已定位：多线程物化死锁**）
+
+- **定论（2026-11-28 23:4x，用 `faulthandler` 抓到栈）**：
+  ```
+  主线程:  transformers/core_model_loading.py:1138 materialize_tensors   ← 在等 future
+  4× worker: core_model_loading.py:1465 _materialize_copy                ← 全卡在这里
+  ```
+  同时显存从 05:16 起**一直停在 17.7 G 不再增长**，持续 20+ 分钟。
+  → 结论：**不是慢，是 transformers 5.x 的多线程模型物化在 ROCm 上死锁/极度串行**。
+- **修复尝试（按顺序）**：
+  1. `LEGACY_LOAD=1`（`low_cpu_mem_usage=False`）走旧式顺序加载，绕开该线程池
+  2. 仍不行 → 用 Unsloth 的 `FastLanguageModel.from_pretrained` 替代 transformers 加载
+  3. 再不行 → 自写分片 loader：按 safetensors 分片逐个 `.to("cuda")`
+- **附带价值**：这是一个**可上报的上游 bug**（transformers + ROCm），带最小复现即可提 issue/PR——
+  正好是"上游贡献"那条路最现成的素材。
 
 - **现象**：`from_pretrained` 10+ 分钟不返回；但 `rocm-smi` 已显示 VRAM 17.7 G（权重其实到位了）。
 - **证据**：`utime` 每 10 秒稳定 +1000（1 核跑满）；日志停在 `[底座]`，没有 `[显存] 加载完底座权重`。

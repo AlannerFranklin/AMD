@@ -60,3 +60,23 @@
 - [ ] 有效期与补考政策
 
 > 把这几项确认后填回来，这份文档就是完整的备考计划。
+## 账号现状（2026-11-28 核实，浏览器实看）
+
+| 项 | 状态 |
+|---|---|
+| 报名 | ✅ **You're enrolled**（Associate） |
+| 进度 | **0 / 5 个模块，0%**；模块 1 显示 "In progress" |
+| 课程平台 | **academy.amd.com**，底层是 **NetExam** LMS（有 Cloudflare 人机验证，自动化浏览器进不去，需本人操作） |
+| 线下场次（可见） | Austin 10/29、Seoul Q4、**Hong Kong 11/29**、Paris 12/12、London Q1'27 |
+
+### 关键澄清：学完课程 ≠ 拿证
+
+页面原文把验证拆成三层：**Docker-based AMD GPU labs → module assessments → certification exam**，
+而徽章与 500 ADP Points 的条件是 **"Pass the exam"**。
+
+### 进 NetExam 后必须确认的三件事
+
+- [ ] 每个模块末尾是否有 assessment（要逐个通过）
+- [ ] **Docker labs 怎么提供**：平台给云端环境，还是自己要准备 Docker + AMD 卡？
+      （Radeon Cloud 实例大概率没有 docker，这条最可能卡人）
+- [ ] 认证考试的预约入口与形式（线上 or 必须绑线下场次）

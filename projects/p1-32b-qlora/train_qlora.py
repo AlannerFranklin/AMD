@@ -53,6 +53,13 @@ def main():
     if not torch.cuda.is_available() or torch.version.hip is None:
         raise SystemExit("PyTorch 不是 ROCm 版或看不到 GPU。别 pip install torch，重开实例。")
 
+    try:
+        import peft, transformers, trl
+        print(f"[版本] trl {trl.__version__} | transformers {transformers.__version__} | peft {peft.__version__}")
+        print(f"[版本] torch {torch.__version__} | hip {torch.version.hip}")
+    except Exception as e:  # 版本打印失败不影响训练
+        print(f"[版本] 读取失败：{e}")
+
     # ---------- 1. 4bit 量化加载 ----------
     bnb = BitsAndBytesConfig(
         load_in_4bit=True,
@@ -105,26 +112,46 @@ def main():
               f"考虑调大 max_length（显存允许时）或换更短的数据。")
 
     # ---------- 4. 训练 ----------
-    cfg_fields = set(inspect.signature(SFTConfig.__init__).parameters)
-    length_kw = "max_length" if "max_length" in cfg_fields else "max_seq_length"
-    cfg = SFTConfig(
-        output_dir=args.out,
-        per_device_train_batch_size=args.batch,
-        gradient_accumulation_steps=args.accum,
-        num_train_epochs=args.epochs,
-        max_steps=args.max_steps,
-        learning_rate=args.lr,
-        lr_scheduler_type="cosine",
-        warmup_ratio=0.03,
-        logging_steps=5,
-        save_strategy="no",
-        bf16=True,
-        gradient_checkpointing=True,
-        optim="adamw_torch",          # LoRA 参数很少；bnb 8bit 优化器在 ROCm 上更易出问题
-        report_to="none",
-        dataset_text_field="text",
-        **{length_kw: args.max_length},
-    )
+    # 参数名在不同 trl/transformers 版本里会变（max_length vs max_seq_length、
+    # warmup_ratio vs warmup_steps……）。这里按"当前版本接受哪些参数"挑，
+    # 而不是赌某个版本的 API——否则换镜像就报 TypeError。
+    params = inspect.signature(SFTConfig.__init__).parameters
+    takes_kwargs = any(p.kind == p.VAR_KEYWORD for p in params.values())
+    fields = None if takes_kwargs else set(params)
+
+    desired = {
+        "output_dir": args.out,
+        "per_device_train_batch_size": args.batch,
+        "gradient_accumulation_steps": args.accum,
+        "num_train_epochs": args.epochs,
+        "max_steps": args.max_steps,
+        "learning_rate": args.lr,
+        "lr_scheduler_type": "cosine",
+        "logging_steps": 5,
+        "save_strategy": "no",
+        "bf16": True,
+        "gradient_checkpointing": True,
+        "optim": "adamw_torch",   # LoRA 参数很少；bnb 8bit 优化器在 ROCm 上更易出问题
+        "report_to": "none",
+        "dataset_text_field": "text",
+    }
+    # 序列长度：新版本叫 max_length，老版本叫 max_seq_length
+    desired["max_length" if (fields is None or "max_length" in fields) else "max_seq_length"] = args.max_length
+    # warmup：有的版本只留 warmup_steps
+    if fields is None or "warmup_ratio" in fields:
+        desired["warmup_ratio"] = 0.03
+    elif "warmup_steps" in fields:
+        desired["warmup_steps"] = 5
+
+    if fields is None:
+        cfg_kwargs, dropped = desired, []
+    else:
+        cfg_kwargs = {k: v for k, v in desired.items() if k in fields}
+        dropped = sorted(set(desired) - set(cfg_kwargs))
+    if dropped:
+        print(f"[兼容] 当前 trl/transformers 版本不接受这些参数，已跳过：{dropped}")
+
+    cfg = SFTConfig(**cfg_kwargs)
 
     trainer_kw = dict(model=model, train_dataset=ds, args=cfg)
     if "processing_class" in inspect.signature(SFTTrainer.__init__).parameters:

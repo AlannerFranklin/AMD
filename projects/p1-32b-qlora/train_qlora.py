@@ -158,6 +158,21 @@ def main():
     ) if use_4bit else None
     print("[底座] " + ("4bit QLoRA（省显存，但在 RDNA3 上反量化很慢）" if use_4bit
                        else "BF16 + LoRA（吃显存，但没有反量化开销，通常快很多）"))
+    # 路径不存在时 transformers 会把它当 HuggingFace 仓库名，报的错
+    # （"Repo id must be in the form ..."）完全看不出真实原因，这里提前拦一下。
+    if args.model.startswith("/") and not os.path.isdir(args.model):
+        raise SystemExit(
+            f"[fail] 模型目录不存在：{args.model}\n"
+            f"       这台实例的 /workspace 可能不是持久盘，模型没跟过来。重新下载：\n"
+            f"       pip install -q modelscope\n"
+            f"       modelscope download --model unsloth/Qwen2.5-32B-Instruct-bnb-4bit --local_dir {args.model}"
+        )
+    if not os.path.isfile(args.data):
+        raise SystemExit(
+            f"[fail] 数据文件不存在：{args.data}\n"
+            f"       用 run.sh 会自动生成，或手动：python prep_data.py --out {args.data}"
+        )
+
     tok = AutoTokenizer.from_pretrained(args.model, trust_remote_code=True)
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token

@@ -94,3 +94,18 @@ peft 0.22.0 / **bitsandbytes 0.50.2** / gfx1100 48 GB。
 2. **吞吐对照**：`batch 2/4` × `maxlen 1024/2048` 的 4 组组合，找到 26 GB 余量下最快的配置
 3. **sequence packing**：数据中位数只有 174 token，padding 浪费可能可观
 4. 若能提到 40 TFLOPS 级别（≈40% 峰值），32B 微调就从"能跑"变成"好用"
+## ✅ 完整 epoch 跑完（500 条，1 epoch）
+
+```
+63/63 [32:13<00:00, 30.69s/it]
+train_loss        0.9412      (first 1.632 → last 0.875)
+mean_token_accuracy 0.6425 → 0.844
+peak_vram_gb      24.15 / 48
+num_tokens        155,200     → ≈ 80 token/s
+train_runtime     1934 s
+```
+
+**换算**：每步 30.69 s、有效 batch 8 → 63 步 ≈ 32 分钟/epoch。
+有效算力 ≈ 6 × 32.9e9 × 2463 token ÷ 30.69 s ≈ **15.8 TFLOPS**（约 106 TFLOPS 峰值的 **15%**）。
+
+**这是本项目第一个"可复现的完整训练结果"**，后续所有优化都以此为基线。

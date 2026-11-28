@@ -15,7 +15,7 @@
 | 实例与工具链 | ✅ | `torch 2.10.0+rocm7.2.4` / `hip 7.2.53211` / `gfx1100` 48 G |
 | 1.5B 冒烟（链路验证） | ✅ | loss 4.62→0.95，峰值 2.07 G，2.67 s/it（[笔记](docs/notes/2026-11-28-qlora-smoke.md)） |
 | 32B 预量化 4bit 加载 | ✅ | 显存 ≈17.7 G，GPU 100%，进入训练循环 |
-| **32B QLoRA 实际训练** | ✅ | **31–32 s/step**、峰值显存 22.25 GB、loss 1.49→0.34、一个 epoch ≈ 33 分钟 |
+| **32B QLoRA 完整 epoch** | ✅ | **63 步 / 32 分 13 秒**、30.69 s/step、train_loss 0.94、峰值显存 24.15 GB、≈80 token/s |
 | 关键结论 | — | **32B 必须用预量化 4bit（19 G）**；现场量化 66 G FP16 会撑爆内存；训练吞吐 ≈ 80 token/s（≈15% 峰值） |
 
 踩坑全记录：[docs/notes/2026-11-28-troubleshooting.md](docs/notes/2026-11-28-troubleshooting.md)

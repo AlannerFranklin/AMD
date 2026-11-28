@@ -224,7 +224,9 @@ def main():
     print(f"明细            {args.out}")
     with open(args.out + ".summary.json", "w", encoding="utf-8") as f:
         json.dump({"model": args.model, "adapter": args.adapter, "n": n,
-                   "parse_rate": ok_parse / n, "name_acc": ok_name / n, "all_acc": ok_all / n,
+                   "parse_rate": ok_parse / n, "name_acc": ok_name / n,
+                   "all_acc": ok_all / n, "strict_acc": ok_strict / n,
+                   "sem_acc": ok_sem / n, "kinds": dict(kinds),
                    "lenient_args": args.lenient}, f, ensure_ascii=False, indent=2)
 
 

@@ -23,6 +23,18 @@
 
 ---
 
+## 🚀 开机一条命令（睡觉版）
+
+```bash
+cd /workspace && for i in 1 2 3 4 5; do git clone -q https://github.com/AlannerFranklin/AMD.git AMD && break; sleep 5; done
+nohup bash /workspace/AMD/projects/p3-structured/run_all.sh > /dev/null 2>&1 &
+```
+
+自检 → 依赖 → 模型 → 数据 → **审计** → 基线 → 训练 → 评估 → **自动报告 + 推 Git**，约 2.5 小时。
+细节见 [docs/12-one-command.md](docs/12-one-command.md)。
+
+---
+
 ## ⭐ 明天从这里开始
 
 **新实例开机 → 照 [docs/11-tomorrow-start-here.md](docs/11-tomorrow-start-here.md) 一步步做。**

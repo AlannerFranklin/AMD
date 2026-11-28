@@ -60,6 +60,14 @@ def build_cfg(args):
 
 
 def main():
+    # DEBUG_STACKS=1：每 60 秒把所有线程的 Python 调用栈打进日志。
+    # 用途：容器里 py-spy 用不了（ptrace 被禁），这是唯一能看到"它到底卡在哪个函数"的办法。
+    # 只在调试时开，正常训练不要开（日志会变长）。
+    if os.environ.get("DEBUG_STACKS") == "1":
+        import faulthandler
+        faulthandler.dump_traceback_later(60, repeat=True)
+        print("[调试] DEBUG_STACKS=1：每 60 秒打印一次线程栈", flush=True)
+
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="Qwen/Qwen2.5-32B-Instruct")
     ap.add_argument("--data", default="/workspace/data/sft.jsonl")

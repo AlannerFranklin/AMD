@@ -6,9 +6,12 @@
   2. **把目标统一成纯 JSON**：`{"name": ..., "arguments": {...}}`。
      原始格式是 `<functioncall> {"name": ..., "arguments": "<JSON 字符串>"}`，
      嵌套字符串会让评估变复杂；统一成 dict 后可以直接做字典精确匹配。
-  3. **system（可用函数定义）放进 messages**，保持任务真实：
-     模型必须"看函数签名 + 用户请求 → 输出调用"。
+  3. **system（可用函数定义）放进 messages**，保持任务真实。
   4. **按 hash 切分 train/test**，保证两者不重叠、可复现。
+
+注：解析 JSON 用的是**括号配对扫描**，不是正则 `\\{.*?\\}`。
+正则遇到嵌套结构（`{"name":x,"arguments":{...}}`）只会匹配到内层第一个 `}`，
+会把 90% 的样本误判为"解析失败"而丢弃 —— 这是第一版的真实 bug（5000 条只剩 54 条）。
 
 用法：
     python prep_glaive.py --limit 5000 --out-train /workspace/data/glaive_train.jsonl \
@@ -20,15 +23,48 @@ import json
 import os
 import re
 
-FC_RE = re.compile(r"<functioncall>\s*(\{.*?\})\s*(?:<\|endoftext\|>|$)", re.S)
 ASSISTANT_RE = re.compile(r"ASSISTANT:\s*(.*?)(?=USER:|FUNCTION RESPONSE:|$)", re.S)
 USER_RE = re.compile(r"USER:\s*(.*?)(?=ASSISTANT:|$)", re.S)
+FC_TAG = "<functioncall>"
+
+
+def find_json_object(s, start=0):
+    """从 s[start:] 里找第一个完整的 JSON 对象（括号配对 + 字符串转义处理）。"""
+    i = s.find("{", start)
+    while i != -1:
+        depth = 0
+        in_str = False
+        esc = False
+        for j in range(i, len(s)):
+            c = s[j]
+            if in_str:
+                if esc:
+                    esc = False
+                elif c == "\\":
+                    esc = True
+                elif c == '"':
+                    in_str = False
+            else:
+                if c == '"':
+                    in_str = True
+                elif c == "{":
+                    depth += 1
+                elif c == "}":
+                    depth -= 1
+                    if depth == 0:
+                        chunk = s[i:j + 1]
+                        try:
+                            return json.loads(chunk)
+                        except json.JSONDecodeError:
+                            break          # 这一段不合法，往后找下一个 '{'
+        i = s.find("{", i + 1)
+    return None
 
 
 def first_turn_is_call(chat):
     """返回 (user_text, target_dict) 或 None。
 
-    只接受：第一个 USER 之后紧跟第一个 ASSISTANT，且该 ASSISTANT 是 function call。
+    只接受：第一个 USER 之后紧跟第一个 ASSISTANT，且该 ASSISTANT 含 function call。
     """
     u = USER_RE.search(chat)
     if not u:
@@ -37,30 +73,29 @@ def first_turn_is_call(chat):
     if not user_text:
         return None
 
-    # 取第一个 ASSISTANT 块
     a = ASSISTANT_RE.search(chat, u.end())
     if not a:
         return None
     a_text = a.group(1).strip()
 
-    m = FC_RE.search(a_text)
-    if not m:
+    pos = a_text.find(FC_TAG)
+    if pos == -1:
         return None
-    try:
-        raw = json.loads(m.group(1))
-    except json.JSONDecodeError:
+    raw = find_json_object(a_text, pos + len(FC_TAG))
+    if not isinstance(raw, dict):
         return None
 
     name = raw.get("name")
     args = raw.get("arguments")
     if not name:
         return None
-    # arguments 可能是 JSON 字符串，也可能已经是 dict
     if isinstance(args, str):
         try:
             args = json.loads(args) if args.strip() else {}
         except json.JSONDecodeError:
             return None
+    if args is None:
+        args = {}
     if not isinstance(args, dict):
         return None
 
@@ -88,12 +123,11 @@ def main():
     n = min(args.limit, len(ds)) if args.limit else len(ds)
     print(f"原始 {len(ds)} 条，处理前 {n} 条", flush=True)
 
-    seen = set()
-    kept = dropped = 0
-    tr = te = 0
     for path in (args.out_train, args.out_test):
         os.makedirs(os.path.dirname(path), exist_ok=True)
 
+    seen = set()
+    kept = dropped = tr = te = 0
     ftrain = open(args.out_train, "w", encoding="utf-8")
     ftest = open(args.out_test, "w", encoding="utf-8")
     try:
@@ -104,7 +138,7 @@ def main():
                 dropped += 1
                 continue
             user_text, target = got
-            key = user_text[:200] + target["name"]
+            key = user_text[:200] + "|" + target["name"]
             if key in seen:
                 dropped += 1
                 continue
@@ -132,9 +166,12 @@ def main():
         ftrain.close()
         ftest.close()
 
-    print(f"\n完成：保留 {kept} 条（丢弃 {dropped}）")
+    rate = kept / n if n else 0
+    print(f"\n完成：保留 {kept} 条（丢弃 {dropped}），保留率 {rate:.1%}")
     print(f"  train {tr} -> {args.out_train}")
     print(f"  test  {te} -> {args.out_test}")
+    if tr < 300:
+        print("\n[warn] 训练集不足 300 条，先加大 --limit（比如 20000）再训练。")
     print("\n下一步（必须）：审计训练集")
     print(f"  python tools/audit_dataset.py --data {args.out_train} --show 2")
 

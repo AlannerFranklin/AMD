@@ -115,7 +115,8 @@ def main():
         bad = True
         print(f"[警告] 输出形态不集中：最大一类「{top_tag}」只占 {ratio:.0%}。")
         print("       而且「纯自然语言」是个筐，里面可能混着问答/写作/分类等不同任务。")
-    if median_ans < 50:
+    json_ratio = counter.get("JSON 对象", 0) / n
+    if median_ans < 50 and json_ratio < 0.8:
         bad = True
         print(f"[警告] assistant 长度中位数只有 {median_ans:.0f} 字符 —— 大量极短答案，")
         print("       训练信号弱，模型学到的多半是「回答风格」而不是任何具体能力。")

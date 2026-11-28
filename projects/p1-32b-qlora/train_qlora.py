@@ -81,6 +81,9 @@ def install_load_workers():
             from concurrent.futures import Future
 
             class _SyncExecutor:
+                def __init__(self, *args, **kwargs):   # 调用方会传 max_workers=...
+                    pass
+
                 def submit(self, fn, *a, **k):
                     fut = Future()
                     try:

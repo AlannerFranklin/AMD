@@ -87,11 +87,17 @@ say "2/8 repo"
 if [ -d "$AMD/.git" ]; then
   ( cd "$AMD" && for i in 1 2 3; do git pull -q && break; sleep 4; done )
   ok "仓库已更新到 $(cd "$AMD" && git rev-parse --short HEAD)"
-else
+elif [ -f "$AMD/projects/p3-structured/run_all.sh" ]; then
+  # 用 tar 包 / jsdelivr 方式拉过来的目录（没有 .git），直接用
+  warn "目录存在但没有 .git（tar 包方式），跳过 git 操作"
+elif [ ! -d "$AMD" ]; then
   for i in 1 2 3 4 5; do git clone -q "$REPO_URL" "$AMD" && break; sleep 5; done
 fi
-[ -d "$AMD/.git" ] || die "仓库拉取失败（GitHub 不稳就重试，或手动 clone 后重跑本脚本）"
-ok "代码就绪：$(cd "$AMD" && git rev-parse --short HEAD)"
+if [ -f "$AMD/projects/p3-structured/run_all.sh" ]; then
+  ok "代码就绪（$( [ -d "$AMD/.git" ] && cd "$AMD" && git rev-parse --short HEAD || echo 'tar 包' )）"
+else
+  die "仓库里找不到 projects/p3-structured/run_all.sh，代码没拉全"
+fi
 mark repo
 
 say "3/8 model"
@@ -181,7 +187,7 @@ say "8/8 report"
 mkdir -p "$AMD/projects/p3-structured/results" "$AMD/projects/p3-structured/meta"
 cp "$RES"/glaive_*.summary.json "$AMD/projects/p3-structured/results/" 2>/dev/null
 cp "$OUTDIR/run_meta.json" "$AMD/projects/p3-structured/meta/" 2>/dev/null
-( cd "$AMD" && git add -A && \
+( cd "$AMD" && [ -d .git ] && git add -A && \
   git -c user.name="${GIT_NAME:-runner}" -c user.email="${GIT_MAIL:-runner@local}" \
     commit -q -m "pipeline 结果：$(date +%m%d-%H%M) base vs ft（$EVAL_N 题）" && \
   for i in 1 2 3; do git push -q && break; sleep 6; done ) || warn "推 Git 失败，结果仍在 $AMD/projects/p3-structured/results/"

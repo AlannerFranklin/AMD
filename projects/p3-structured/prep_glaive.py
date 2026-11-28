@@ -81,8 +81,25 @@ def first_turn_is_call(chat):
     pos = a_text.find(FC_TAG)
     if pos == -1:
         return None
-    raw = find_json_object(a_text, pos + len(FC_TAG))
-    if not isinstance(raw, dict):
+
+    # 用真正的 JSON 解析器逐个尝试，挑"看起来像函数调用"的那个对象。
+    # 判据：有 name、name 不含空格（'John Doe' 这种是内层 arguments，不是函数名）。
+    # 这一步是必须的：手写括号扫描在双重转义（\\"）上会判错并回退到内层对象。
+    raw = None
+    dec = json.JSONDecoder()
+    idx = a_text.find("{", pos)
+    while idx != -1:
+        try:
+            obj, _end = dec.raw_decode(a_text[idx:])
+        except json.JSONDecodeError:
+            obj = None
+        if isinstance(obj, dict):
+            nm = obj.get("name")
+            if isinstance(nm, str) and nm.strip() and " " not in nm.strip():
+                raw = obj
+                break
+        idx = a_text.find("{", idx + 1)
+    if raw is None:
         return None
 
     name = raw.get("name")

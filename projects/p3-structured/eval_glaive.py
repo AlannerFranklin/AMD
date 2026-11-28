@@ -54,6 +54,53 @@ def extract_json(text):
     return None
 
 
+def normalize_call(obj):
+    """把各种"别的函数调用习惯"归一成 {"name":..., "arguments":...}。
+
+    base 模型的真实失败模式（实测 100 条）：
+      {"function": "x", "parameters": {...}}                 ← OpenAI/Anthropic 风格
+      {"action": {"function": "x", "parameters": {...}}}     ← 多包一层
+      {"lat1": ..., "lon1": ...}                             ← 只给参数、无函数名
+    这些都是"语义对、schema 错"，严格口径会全判 0。所以额外报一个归一化后的数。
+    """
+    if not isinstance(obj, dict):
+        return None, "not_dict"
+
+    # 去掉常见包装层
+    for wrap in ("action", "tool_call", "function_call", "call", "tool"):
+        inner = obj.get(wrap)
+        if isinstance(inner, dict):
+            obj = inner
+            break
+
+    name = obj.get("name") or obj.get("function") or obj.get("tool_name")
+    args = obj.get("arguments")
+    if args is None:
+        args = obj.get("parameters", obj.get("args", obj.get("params")))
+    if isinstance(args, str):
+        try:
+            args = json.loads(args) if args.strip() else {}
+        except json.JSONDecodeError:
+            args = None
+
+    if isinstance(name, str) and name.strip():
+        return {"name": name.strip(), "arguments": args if isinstance(args, dict) else {}}, "named"
+    if isinstance(args, dict) and args:
+        return {"name": None, "arguments": args}, "args_only"
+    return None, "no_call"
+
+
+def _as_dict(x):
+    if isinstance(x, dict):
+        return x
+    if isinstance(x, str):
+        try:
+            return json.loads(x) if x.strip() else {}
+        except json.JSONDecodeError:
+            return {}
+    return {}
+
+
 def norm_val(v):
     if isinstance(v, bool) or isinstance(v, str):
         return str(v).strip()
@@ -114,7 +161,9 @@ def main():
     model.eval()
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
-    n = ok_parse = ok_name = ok_all = 0
+    n = ok_parse = ok_name = ok_all = ok_strict = 0
+    from collections import Counter
+    kinds = Counter()
     with open(args.out, "w", encoding="utf-8") as f, torch.no_grad():
         for i, row in enumerate(rows):
             msgs = row["messages"][:-1]                 # 去掉 gold assistant
@@ -126,17 +175,28 @@ def main():
                                  do_sample=False, pad_token_id=tok.eos_token_id)
             gen = tok.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True)
 
-            pred = extract_json(gen)
-            p_ok = pred is not None
-            n_ok = p_ok and str(pred.get("name", "")).strip() == str(gold["name"]).strip()
+            raw_pred = extract_json(gen)
+            pred, kind = normalize_call(raw_pred)
+            p_ok = raw_pred is not None
+            # 严格口径：原始输出的键名必须是 name/arguments
+            strict_ok = (p_ok and isinstance(raw_pred.get("arguments", None), (dict, str))
+                         and str(raw_pred.get("name", "")).strip() == str(gold["name"]).strip()
+                         and same_args(_as_dict(raw_pred.get("arguments")),
+                                       gold.get("arguments", {}), args.lenient))
+            # 归一化口径：允许 function/parameters/包装层
+            n_ok = (pred is not None and pred.get("name") is not None
+                    and str(pred["name"]).strip() == str(gold["name"]).strip())
             a_ok = n_ok and same_args(pred.get("arguments", {}), gold.get("arguments", {}), args.lenient)
 
             n += 1
             ok_parse += p_ok
             ok_name += n_ok
             ok_all += a_ok
-            f.write(json.dumps({"i": i, "parse": p_ok, "name_ok": n_ok, "all_ok": a_ok,
-                                "gold": gold, "pred": pred, "gen": gen[:800]},
+            ok_strict += strict_ok
+            kinds[kind] += 1
+            f.write(json.dumps({"i": i, "parse": p_ok, "kind": kind, "strict_ok": strict_ok,
+                                "name_ok": n_ok, "all_ok": a_ok,
+                                "gold": gold, "pred": pred, "raw_pred": raw_pred, "gen": gen[:800]},
                                ensure_ascii=False) + "\n")
             f.flush()
             if (i + 1) % 20 == 0:
@@ -149,7 +209,9 @@ def main():
     print(f"样本            {n}")
     print(f"JSON 可解析率   {ok_parse/n:.4f}  ({ok_parse}/{n})")
     print(f"函数名准确率    {ok_name/n:.4f}  ({ok_name}/{n})")
-    print(f"端到端正确率    {ok_all/n:.4f}  ({ok_all}/{n})   ← 主指标")
+    print(f"端到端正确率    {ok_all/n:.4f}  ({ok_all}/{n})   ← 主指标（归一化口径）")
+    print(f"严格 schema 正确 {ok_strict/n:.4f}  ({ok_strict}/{n})   ← 要求键名就是 name/arguments")
+    print(f"输出形态分布    {dict(kinds)}")
     print(f"明细            {args.out}")
     with open(args.out + ".summary.json", "w", encoding="utf-8") as f:
         json.dump({"model": args.model, "adapter": args.adapter, "n": n,

@@ -97,16 +97,40 @@ def main():
             print(f"[{i}] U: {q}")
             print(f"     A: {a}\n")
 
+    # ---- prompt 模板集中度（判断是不是"同一个任务"的更硬指标）----
+    prefixes = Counter(r["messages"][0].get("content", "")[:40] for r in rows if r.get("messages"))
+    top_prefix, top_prefix_c = prefixes.most_common(1)[0]
+    print(f"\n=== prompt 模板集中度 ===")
+    print(f"不同的 prompt 前缀数  {len(prefixes)} / {n} 样本")
+    print(f"最集中的前缀占       {top_prefix_c/n:.1%}   「{top_prefix[:40]}」")
+
     # ---- 判定 ----
     print("=== 判定 ===")
     top_tag, top_c = counter.most_common(1)[0]
     ratio = top_c / n
-    if ratio < 0.6:
-        print(f"[警告] 最大一类只占 {ratio:.0%}（{top_tag}）——**这是一个混合任务集**。")
-        print("       直接用它做 SFT，训完无法解释「学到了什么」；评估也会失去意义。")
-        print("       建议：先按形态过滤出单一任务，再训。")
+    median_ans = statistics.median(ans_lens)
+
+    bad = False
+    if top_tag == "纯自然语言" or ratio < 0.8:
+        bad = True
+        print(f"[警告] 输出形态不集中：最大一类「{top_tag}」只占 {ratio:.0%}。")
+        print("       而且「纯自然语言」是个筐，里面可能混着问答/写作/分类等不同任务。")
+    if median_ans < 50:
+        bad = True
+        print(f"[警告] assistant 长度中位数只有 {median_ans:.0f} 字符 —— 大量极短答案，")
+        print("       训练信号弱，模型学到的多半是「回答风格」而不是任何具体能力。")
+    if top_prefix_c / n < 0.5:
+        bad = True
+        print(f"[警告] prompt 模板集中度只有 {top_prefix_c/n:.0%} —— 指令各不相同，")
+        print("       说明这是**多个任务拼在一起**，不是单一任务的数据集。")
+
+    if bad:
+        print("\n结论：**不建议直接拿这份数据做 SFT**。")
+        print("      先按输出形态 / prompt 模板筛出单一任务（建议 ≥ 300 条、assistant 中位数 ≥ 100 字符），")
+        print("      再训练；否则训完无法解释「学到了什么」，评估也没有意义。")
     else:
-        print(f"[OK] 主任务占比 {ratio:.0%}（{top_tag}），形态相对统一。")
+        print(f"\n[OK] 主任务「{top_tag}」占 {ratio:.0%}，prompt 模板集中度 {top_prefix_c/n:.0%}，"
+              f"答案中位数 {median_ans:.0f} 字符 —— 可以用于 SFT。")
     if dup / n > 0.05:
         print(f"[警告] 重复率 {dup/n:.0%} 偏高，训练时容易过拟合重复样本。")
 

@@ -15,6 +15,7 @@
         --out-test  /workspace/data/glaive_test.jsonl --test-ratio 0.1
 """
 import argparse
+import ast
 import hashlib
 import json
 import os
@@ -25,15 +26,44 @@ SEG_RE = re.compile(r"(USER|ASSISTANT|FUNCTION RESPONSE)\s*:\s*", re.S)
 FC_TAG = "<functioncall>"
 
 
+# Glaive 的原始写法里 arguments 常用单引号包住内层 JSON：
+#   <functioncall> {"name": "x", "arguments": '{"a": 1, "b": true}'}
+# 这让整个外层对象不是合法 JSON，raw_decode 会失败 —— 必须先回退到正则解析。
+FCALL_RE = re.compile(
+    r'"name"\s*:\s*"([^"]+)"\s*,\s*"arguments"\s*:\s*(.+?)\s*\}\s*(?:<\|endoftext\|>|$)',
+    re.S)
+
+
+def _norm_args(raw):
+    """把 arguments 的多种写法统一成 dict。"""
+    raw = (raw or "").strip()
+    if not raw:
+        return {}
+    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ("'", '"'):
+        raw = raw[1:-1].strip()
+    if not raw:
+        return {}
+    try:
+        v = json.loads(raw)
+    except json.JSONDecodeError:
+        try:
+            v = ast.literal_eval(raw)      # 处理 Python 字面量（True/False/单引号）
+        except (ValueError, SyntaxError):
+            return None
+    return v if isinstance(v, dict) else None
+
+
 def parse_call(text):
     """从一段 ASSISTANT 文本里解析出 {"name":..., "arguments":{...}}。
 
-    用 json.raw_decode 逐个候选对象尝试，并要求 name 不含空格
-    （内层 arguments 里的 {"name": "John Doe"} 会被这条规则排除）。
+    两条路：
+      1) 整个对象是合法 JSON -> json.raw_decode（要求 name 不含空格，排除内层对象）
+      2) 否则用 FCALL_RE 抓 name/arguments（Glaive 的 arguments 常是单引号字符串）
     """
     pos = text.find(FC_TAG)
     if pos == -1:
         return None
+
     dec = json.JSONDecoder()
     idx = text.find("{", pos)
     while idx != -1:
@@ -45,18 +75,22 @@ def parse_call(text):
             nm = obj.get("name")
             if isinstance(nm, str) and nm.strip() and " " not in nm.strip():
                 args = obj.get("arguments")
-                if isinstance(args, str):
-                    try:
-                        args = json.loads(args) if args.strip() else {}
-                    except json.JSONDecodeError:
-                        return None
-                if args is None:
-                    args = {}
-                if not isinstance(args, dict):
-                    return None
-                return {"name": nm.strip(), "arguments": args}
+                if isinstance(args, (str, type(None))):
+                    args = _norm_args(args) if args else {}
+                if isinstance(args, dict):
+                    return {"name": nm.strip(), "arguments": args}
         idx = text.find("{", idx + 1)
-    return None
+
+    m = FCALL_RE.search(text[pos:])
+    if not m:
+        return None
+    name = m.group(1).strip()
+    if not name or " " in name:
+        return None
+    args = _norm_args(m.group(2))
+    if args is None:
+        return None
+    return {"name": name, "arguments": args}
 
 
 def segments(chat):
@@ -65,7 +99,8 @@ def segments(chat):
     out = []
     i = 1
     while i + 1 < len(parts):
-        out.append((parts[i].lower(), parts[i + 1].strip()))
+        text = parts[i + 1].replace("<|endoftext|>", "").strip()
+        out.append((parts[i].lower(), text))
         i += 2
     return out
 

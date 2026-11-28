@@ -161,7 +161,7 @@ def main():
     model.eval()
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
-    n = ok_parse = ok_name = ok_all = ok_strict = 0
+    n = ok_parse = ok_name = ok_all = ok_strict = ok_sem = 0
     from collections import Counter
     kinds = Counter()
     with open(args.out, "w", encoding="utf-8") as f, torch.no_grad():
@@ -188,13 +188,21 @@ def main():
                     and str(pred["name"]).strip() == str(gold["name"]).strip())
             a_ok = n_ok and same_args(pred.get("arguments", {}), gold.get("arguments", {}), args.lenient)
 
+            # 语义口径：参数对就行（不管函数名有没有写、有没有包装层）。
+            # 用来量化"53% 只给参数"这类失败——它们其实知道该调什么。
+            args_match = same_args(pred.get("arguments", {}), gold.get("arguments", {}), args.lenient) \
+                if pred else False
+            sem_ok = args_match and (pred.get("name") is None
+                                     or str(pred["name"]).strip() == str(gold["name"]).strip())
+
             n += 1
             ok_parse += p_ok
             ok_name += n_ok
             ok_all += a_ok
             ok_strict += strict_ok
+            ok_sem += sem_ok
             kinds[kind] += 1
-            f.write(json.dumps({"i": i, "parse": p_ok, "kind": kind, "strict_ok": strict_ok,
+            f.write(json.dumps({"i": i, "parse": p_ok, "kind": kind, "strict_ok": strict_ok, "sem_ok": sem_ok,
                                 "name_ok": n_ok, "all_ok": a_ok,
                                 "gold": gold, "pred": pred, "raw_pred": raw_pred, "gen": gen[:800]},
                                ensure_ascii=False) + "\n")
@@ -211,6 +219,7 @@ def main():
     print(f"函数名准确率    {ok_name/n:.4f}  ({ok_name}/{n})")
     print(f"端到端正确率    {ok_all/n:.4f}  ({ok_all}/{n})   ← 主指标（归一化口径）")
     print(f"严格 schema 正确 {ok_strict/n:.4f}  ({ok_strict}/{n})   ← 要求键名就是 name/arguments")
+    print(f"语义正确率      {ok_sem/n:.4f}  ({ok_sem}/{n})   ← 参数对就算对，不管 schema")
     print(f"输出形态分布    {dict(kinds)}")
     print(f"明细            {args.out}")
     with open(args.out + ".summary.json", "w", encoding="utf-8") as f:

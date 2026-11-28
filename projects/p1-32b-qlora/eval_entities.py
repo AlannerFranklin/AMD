@@ -69,6 +69,16 @@ def main():
                 rows.append(json.loads(line))
     if args.limit:
         rows = rows[: args.limit]
+    # 防呆：如果 gold 里根本解析不出 {{type:text}}，说明选错了数据集/子集
+    # （例如 COIG-CQIA 的 wiki 子集不是实体标注任务，会得到 0/0 的假结果）
+    probe = [parse_entities(r["messages"][1]["content"]) for r in rows[:20]]
+    if sum(1 for s in probe if s) == 0:
+        raise SystemExit(
+            "[fail] 这批数据的 gold 里没有 {{类型:实体}} 格式，评估无意义。\n"
+            "       实体标注任务在 COIG-CQIA 的 coig_pc 子集里，例如：\n"
+            "       python prep_data.py --dataset m-a-p/COIG-CQIA --config coig_pc --limit 600 --out /workspace/data/coig600.jsonl\n"
+            "       tail -n 100 /workspace/data/coig600.jsonl > /workspace/data/entity_test.jsonl"
+        )
     print(f"[数据] {len(rows)} 条", flush=True)
 
     tok = AutoTokenizer.from_pretrained(args.model, trust_remote_code=True)

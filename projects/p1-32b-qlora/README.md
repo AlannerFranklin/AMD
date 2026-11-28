@@ -100,3 +100,20 @@ LOG_STEPS=1 MAXLEN=1024 STEPS=3 LIMIT=200 bash run.sh
 ```
 
 3 步、每步一行 loss、序列减半 —— 几分钟内就能拿到 loss 首值和真实 `s/it`。
+## 观测手段（2026-11-28 修复）
+
+之前"看起来卡死"是三个原因叠加，现在都处理了：
+
+| 原因 | 修复 |
+|---|---|
+| 训练进度条被 transformers 默认禁用 | `SFTConfig(disable_tqdm=False)` 显式打开 |
+| 每 5 步才一行 loss，中间完全静默 | `LOG_STEPS` 默认改成 **1**，每步一行心跳 |
+| 输出只到终端，另一个终端看不到、页面断开就丢 | `run.sh` 把输出 **tee 到 `/workspace/logs/train-*.log`**，并设 `PYTHONUNBUFFERED=1` |
+
+**另一个终端实时看进度：**
+
+```bash
+bash /workspace/AMD/tools/watch_training.sh      # 等价于 tail -f 最新日志
+```
+
+日志里每步一行，形如 `{'loss': '2.31', 'epoch': '0.02'}`，不会再有"卡死"的错觉。

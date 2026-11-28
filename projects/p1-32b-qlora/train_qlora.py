@@ -47,6 +47,7 @@ def build_cfg(args):
         "optim": "adamw_torch",
         "report_to": "none",
         "dataset_text_field": "text",
+        "disable_tqdm": False,          # 关键：默认会被禁掉，导致训练期间前端毫无输出、像卡死
         "warmup_steps": 5,
         "max_length": args.max_length,
         "max_seq_length": args.max_length,

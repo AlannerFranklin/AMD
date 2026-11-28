@@ -19,7 +19,7 @@ LIMIT="${LIMIT:-5000}"
 DATASET="${DATASET:-m-a-p/COIG-CQIA}"
 CONFIG="${CONFIG:-coig_pc}"          # COIG-CQIA 必须给子配置，否则 datasets 报 Config name is missing
 DEVICE_MAP="${DEVICE_MAP:-single}"   # 加载卡住时改成 auto：DEVICE_MAP=auto bash run.sh
-LOG_STEPS="${LOG_STEPS:-5}"          # 想每步都看到 loss 心跳就设 1
+LOG_STEPS="${LOG_STEPS:-1}"          # 默认每步打一行 loss；嫌吵可设 5
 MAXLEN="${MAXLEN:-2048}"             # 显存/速度紧张时降到 1024
 FOUR_BIT="${FOUR_BIT:-1}"            # 1=QLoRA；0=BF16+LoRA（14B 这样跑快很多）
 
@@ -71,9 +71,13 @@ else
 fi
 head -2 "$DATA"
 
-echo "== 2/3 冒烟（${STEPS} 步）=="
-python train_qlora.py --model "$MODEL" --data "$DATA" --max_steps "$STEPS" --out "${OUT}-smoke" \
-  --device_map "$DEVICE_MAP" --logging_steps "$LOG_STEPS" --max_length "$MAXLEN" --four_bit "$FOUR_BIT"
+echo "== 2/3 训练（${STEPS} 步）=="
+LOG_DIR="${LOG_DIR:-/workspace/logs}"; mkdir -p "$LOG_DIR"
+LOG_FILE="$LOG_DIR/train-$(date +%Y%m%d-%H%M%S).log"
+echo "  日志：$LOG_FILE"
+echo "  另一个终端可以实时看：tail -f $LOG_FILE"
+PYTHONUNBUFFERED=1 python train_qlora.py --model "$MODEL" --data "$DATA" --max_steps "$STEPS" --out "${OUT}-smoke" \
+  --device_map "$DEVICE_MAP" --logging_steps "$LOG_STEPS" --max_length "$MAXLEN" --four_bit "$FOUR_BIT" 2>&1 | tee -a "$LOG_FILE"
 
 if [ "$STEPS" -gt 0 ]; then
   echo

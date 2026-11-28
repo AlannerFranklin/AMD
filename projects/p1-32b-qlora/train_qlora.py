@@ -59,6 +59,54 @@ def build_cfg(args):
     return SFTConfig(**kw)
 
 
+def install_load_workers():
+    """绕过 transformers 5.x 的并发加载（在 ROCm 上会死锁）。
+
+    transformers 5.24 的 core_model_loading 用线程池把张量并发拷到设备：
+        GLOBAL_WORKERS = min(4, os.cpu_count() or 4)
+        thread_pool = ThreadPoolExecutor(max_workers=GLOBAL_WORKERS)
+        _materialize_copy: tensor = tensor[...]; tensor.to(device=device, dtype=dtype)
+    实测在 gfx1100 + ROCm 7.2 上，4 个线程并发 H2D 会卡死（栈全停在 _materialize_copy，
+    显存停止增长）。
+
+    LOAD_WORKERS=sync  -> 把 ThreadPoolExecutor 换成同步执行器（任务在主线程立即跑完）
+    LOAD_WORKERS=1     -> 只把线程数降到 1（仍是同一个池）
+    """
+    mode = os.environ.get("LOAD_WORKERS")
+    if not mode:
+        return
+    try:
+        import transformers.core_model_loading as cml
+        if mode == "sync":
+            from concurrent.futures import Future
+
+            class _SyncExecutor:
+                def submit(self, fn, *a, **k):
+                    fut = Future()
+                    try:
+                        fut.set_result(fn(*a, **k))
+                    except BaseException as e:  # 把异常交给调用方，由它 future.result() 抛出
+                        fut.set_exception(e)
+                    return fut
+
+                def shutdown(self, *a, **k):
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *a):
+                    return False
+
+            cml.ThreadPoolExecutor = _SyncExecutor
+            print("[调试] LOAD_WORKERS=sync：模型加载改为主线程同步执行", flush=True)
+        else:
+            cml.GLOBAL_WORKERS = int(mode)
+            print(f"[调试] 加载线程数 GLOBAL_WORKERS={mode}", flush=True)
+    except Exception as e:
+        print(f"[调试] 设置 LOAD_WORKERS 失败（{mode}）：{e}", flush=True)
+
+
 def main():
     # DEBUG_STACKS=1：每 60 秒把所有线程的 Python 调用栈打进日志。
     # 用途：容器里 py-spy 用不了（ptrace 被禁），这是唯一能看到"它到底卡在哪个函数"的办法。
@@ -67,6 +115,8 @@ def main():
         import faulthandler
         faulthandler.dump_traceback_later(60, repeat=True)
         print("[调试] DEBUG_STACKS=1：每 60 秒打印一次线程栈", flush=True)
+
+    install_load_workers()
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="Qwen/Qwen2.5-32B-Instruct")

@@ -34,3 +34,39 @@
 - 代码：`projects/p1-32b-qlora/`，支持 `FOUR_BIT` / `LOG_STEPS` / `MAXLEN` / `DEVICE_MAP` 四个开关
 - 模型：`/workspace/models/Qwen2.5-32B-bnb4bit`（19 G，已验证可加载）
 - 待补：32B 的精确 `s/it` 与 loss 首值（下一轮用 `LOG_STEPS=1 MAXLEN=1024 STEPS=3` 测）
+## ✅ 收尾：32B QLoRA 加载成功（2026-11-28 深夜）
+
+第五个实例（`Unsloth · Fine-tuning` 镜像，但实际没用上 unsloth 包，是手动装 bnb）跑通了加载：
+
+```
+Loading weights: 771/771 [00:00<00:00, 10237.69it/s]
+[加载] from_pretrained 返回
+[显存] 加载完底座权重   当前 17.90 GB   峰值 17.90 GB / 48 GB
+trainable params: 134,217,728 | all params: 32,898,094,080 | 0.4080%
+[显存] 挂上 LoRA       当前 21.30 GB   峰值 22.25 GB / 48 GB
+[数据] 500 条；前 200 条 token 中位数 174，最大 2028
+```
+
+**环境**：torch 2.10.0+rocm7.2.4 / hip 7.2.53211 / trl 1.19.0 / transformers 5.24.1 /
+peft 0.22.0 / **bitsandbytes 0.50.2** / gfx1100 48 GB。
+
+### 关键数字
+
+| 项 | 值 |
+|---|---|
+| 底座 4bit 权重显存 | **17.90 GB** |
+| 挂上 LoRA 后 | 21.30 GB（峰值 22.25 GB） |
+| 可训练参数 | 1.34 亿（占 0.408%） |
+| 数据 token 中位数 | **174**（比预估的 600–1200 短很多 → 单步会快） |
+
+### 诚实交代：这一次同时改了三件事
+
+1. **换了新实例**（GPU 是干净的）
+2. `LOAD_WORKERS=sync`（绕开 transformers 的线程池）
+3. `NO_DTYPE`（不再传 `torch_dtype`，避免对 uint8 打包权重做 dtype 转换）
+
+所以**无法把功劳归给单独某一个**。要确认的话需要做一次消融（去掉其中一个再跑）。
+但从代价看，最可疑的是第 1 项：之前反复 `kill -9` 打断训练，很可能把 GPU/驱动留在了坏状态，
+这解释了为什么"CPU 加载 3 秒、`.to('cuda')` 却卡死"这种反常现象。
+
+**操作纪律**：以后中断训练用 `Ctrl-C`（SIGINT），不要 `kill -9`。

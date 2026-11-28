@@ -1,0 +1,161 @@
+"""eval_glaive.py —— 函数调用（结构化抽取）评估：函数名 + 参数 JSON 精确匹配。
+
+指标（三个层次，避免"看起来很准"）：
+  1. **JSON 可解析率**：模型输出能不能抽出一个 JSON 对象（格式能力）
+  2. **函数名准确率**：抽对函数
+  3. **参数完全匹配率**：name 与 arguments 全对（这才算端到端正确）
+
+参数比较是**严格字典相等**（键集合与值都要一致，字符串去首尾空白，数字按数值比）。
+宽松匹配会掩盖问题，所以默认不放宽；可用 --lenient 只在参数是超集时算对。
+
+用法：
+    python eval_glaive.py --model /workspace/models/Qwen2.5-32B-bnb4bit \
+        --data /workspace/data/glaive_test.jsonl --limit 100 \
+        --out /workspace/results/glaive_base.jsonl
+    # 微调后加 --adapter
+"""
+import argparse
+import json
+import os
+import re
+
+import torch
+
+OBJ_RE = re.compile(r"\{.*\}", re.S)
+
+
+def extract_json(text):
+    """从生成文本里抓第一个 JSON 对象（容忍前后废话）。"""
+    if not text:
+        return None
+    # 先试整体
+    t = text.strip()
+    try:
+        return json.loads(t)
+    except Exception:
+        pass
+    # 再去掉代码围栏
+    t2 = re.sub(r"```(?:json)?", "", t).strip()
+    try:
+        return json.loads(t2)
+    except Exception:
+        pass
+    # 最后用正则抓最外层大括号（贪心到最后一个 }，失败则逐段缩）
+    m = OBJ_RE.search(t2)
+    if m:
+        s = m.group(0)
+        for end in range(len(s), 0, -1):
+            if s[end - 1] != "}":
+                continue
+            try:
+                return json.loads(s[:end])
+            except Exception:
+                continue
+    return None
+
+
+def norm_val(v):
+    if isinstance(v, bool) or isinstance(v, str):
+        return str(v).strip()
+    if isinstance(v, (int, float)):
+        return round(float(v), 6)
+    return v
+
+
+def same_args(pred, gold, lenient=False):
+    if not isinstance(pred, dict):
+        return False
+    p = {k: norm_val(v) for k, v in pred.items()}
+    g = {k: norm_val(v) for k, v in gold.items()}
+    if lenient:
+        return all(k in p and p[k] == v for k, v in g.items())
+    return p == g
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", default="/workspace/models/Qwen2.5-32B-bnb4bit")
+    ap.add_argument("--adapter", default=None)
+    ap.add_argument("--data", default="/workspace/data/glaive_test.jsonl")
+    ap.add_argument("--out", default="/workspace/results/glaive.jsonl")
+    ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--max_new_tokens", type=int, default=256)
+    ap.add_argument("--four_bit", choices=["1", "0"], default="1")
+    ap.add_argument("--lenient", action="store_true", help="参数为超集也算对（默认关闭）")
+    args = ap.parse_args()
+
+    from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+
+    rows = []
+    with open(args.data, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                rows.append(json.loads(line))
+    if args.limit:
+        rows = rows[: args.limit]
+    print(f"[数据] {len(rows)} 条", flush=True)
+
+    tok = AutoTokenizer.from_pretrained(args.model, trust_remote_code=True)
+    kw = dict(device_map={"": 0}, low_cpu_mem_usage=True, trust_remote_code=True)
+    if args.four_bit == "1":
+        kw["quantization_config"] = BitsAndBytesConfig(
+            load_in_4bit=True, bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=torch.bfloat16, bnb_4bit_use_double_quant=True)
+    else:
+        kw["torch_dtype"] = torch.bfloat16
+
+    print("[加载] 底座…", flush=True)
+    model = AutoModelForCausalLM.from_pretrained(args.model, **kw)
+    if args.adapter:
+        from peft import PeftModel
+        print(f"[加载] 适配器 {args.adapter}", flush=True)
+        model = PeftModel.from_pretrained(model, args.adapter)
+    model.eval()
+
+    os.makedirs(os.path.dirname(args.out), exist_ok=True)
+    n = ok_parse = ok_name = ok_all = 0
+    with open(args.out, "w", encoding="utf-8") as f, torch.no_grad():
+        for i, row in enumerate(rows):
+            msgs = row["messages"][:-1]                 # 去掉 gold assistant
+            gold = json.loads(row["messages"][-1]["content"])
+
+            ids = tok(tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True),
+                      return_tensors="pt").to("cuda")
+            out = model.generate(**ids, max_new_tokens=args.max_new_tokens,
+                                 do_sample=False, pad_token_id=tok.eos_token_id)
+            gen = tok.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True)
+
+            pred = extract_json(gen)
+            p_ok = pred is not None
+            n_ok = p_ok and str(pred.get("name", "")).strip() == str(gold["name"]).strip()
+            a_ok = n_ok and same_args(pred.get("arguments", {}), gold.get("arguments", {}), args.lenient)
+
+            n += 1
+            ok_parse += p_ok
+            ok_name += n_ok
+            ok_all += a_ok
+            f.write(json.dumps({"i": i, "parse": p_ok, "name_ok": n_ok, "all_ok": a_ok,
+                                "gold": gold, "pred": pred, "gen": gen[:800]},
+                               ensure_ascii=False) + "\n")
+            f.flush()
+            if (i + 1) % 20 == 0:
+                print(f"  {i+1}/{len(rows)}  JSON可解析 {ok_parse/n:.3f}  "
+                      f"函数名 {ok_name/n:.3f}  端到端 {ok_all/n:.3f}", flush=True)
+
+    print("\n=== 结果 ===")
+    print(f"模型            {args.model}")
+    print(f"适配器          {args.adapter or '(无，基线)'}")
+    print(f"样本            {n}")
+    print(f"JSON 可解析率   {ok_parse/n:.4f}  ({ok_parse}/{n})")
+    print(f"函数名准确率    {ok_name/n:.4f}  ({ok_name}/{n})")
+    print(f"端到端正确率    {ok_all/n:.4f}  ({ok_all}/{n})   ← 主指标")
+    print(f"明细            {args.out}")
+    with open(args.out + ".summary.json", "w", encoding="utf-8") as f:
+        json.dump({"model": args.model, "adapter": args.adapter, "n": n,
+                   "parse_rate": ok_parse / n, "name_acc": ok_name / n, "all_acc": ok_all / n,
+                   "lenient_args": args.lenient}, f, ensure_ascii=False, indent=2)
+
+
+if __name__ == "__main__":
+    main()

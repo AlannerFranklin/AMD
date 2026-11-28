@@ -67,6 +67,8 @@ def main():
     ap.add_argument("--epochs", type=float, default=1.0)
     ap.add_argument("--max_steps", type=int, default=-1)
     ap.add_argument("--logging_steps", type=int, default=5, help="每多少步打一行 loss；调试时设 1")
+    ap.add_argument("--four_bit", choices=["1", "0"], default="1",
+                    help="1=QLoRA 4bit 底座（省显存但在 RDNA3 上慢）；0=BF16+LoRA（显存够时快很多）")
     ap.add_argument("--batch", type=int, default=1)
     ap.add_argument("--accum", type=int, default=8)
     ap.add_argument("--lr", type=float, default=2e-4)
@@ -85,12 +87,15 @@ def main():
     print(f"[版本] trl {trl.__version__} | transformers {transformers.__version__} | peft {peft.__version__}")
     print(f"[版本] torch {torch.__version__} | hip {torch.version.hip}")
 
+    use_4bit = args.four_bit == "1"
     bnb = BitsAndBytesConfig(
         load_in_4bit=True,
         bnb_4bit_quant_type="nf4",
         bnb_4bit_compute_dtype=torch.bfloat16,   # gfx1100 支持 bf16，没有 FP8
         bnb_4bit_use_double_quant=True,
-    )
+    ) if use_4bit else None
+    print("[底座] " + ("4bit QLoRA（省显存，但在 RDNA3 上反量化很慢）" if use_4bit
+                       else "BF16 + LoRA（吃显存，但没有反量化开销，通常快很多）"))
     tok = AutoTokenizer.from_pretrained(args.model, trust_remote_code=True)
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token
@@ -103,8 +108,9 @@ def main():
         low_cpu_mem_usage=True,
         trust_remote_code=True,
     )
-    mem("加载完 4bit 权重")
-    model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
+    mem("加载完底座权重")
+    if use_4bit:
+        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
 
     lora = LoraConfig(
         r=args.lora_r, lora_alpha=args.lora_alpha, lora_dropout=0.05, bias="none",

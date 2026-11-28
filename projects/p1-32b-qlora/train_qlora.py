@@ -40,7 +40,7 @@ def build_cfg(args):
         "max_steps": args.max_steps,
         "learning_rate": args.lr,
         "lr_scheduler_type": "cosine",
-        "logging_steps": 5,
+        "logging_steps": args.logging_steps,
         "save_strategy": "no",
         "bf16": True,
         "gradient_checkpointing": True,
@@ -66,6 +66,7 @@ def main():
     ap.add_argument("--max_length", type=int, default=2048)
     ap.add_argument("--epochs", type=float, default=1.0)
     ap.add_argument("--max_steps", type=int, default=-1)
+    ap.add_argument("--logging_steps", type=int, default=5, help="每多少步打一行 loss；调试时设 1")
     ap.add_argument("--batch", type=int, default=1)
     ap.add_argument("--accum", type=int, default=8)
     ap.add_argument("--lr", type=float, default=2e-4)

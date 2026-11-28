@@ -19,6 +19,8 @@ LIMIT="${LIMIT:-5000}"
 DATASET="${DATASET:-m-a-p/COIG-CQIA}"
 CONFIG="${CONFIG:-coig_pc}"          # COIG-CQIA 必须给子配置，否则 datasets 报 Config name is missing
 DEVICE_MAP="${DEVICE_MAP:-single}"   # 加载卡住时改成 auto：DEVICE_MAP=auto bash run.sh
+LOG_STEPS="${LOG_STEPS:-5}"          # 想每步都看到 loss 心跳就设 1
+MAXLEN="${MAXLEN:-2048}"             # 显存/速度紧张时降到 1024
 
 [ -z "$MODEL" ] && { echo "[fail] 请先 export MODEL=<模型目录或 id>"; exit 1; }
 # 给了绝对路径但目录不存在 —— 最常见的原因是模型还没下载成功
@@ -69,7 +71,7 @@ fi
 head -2 "$DATA"
 
 echo "== 2/3 冒烟（${STEPS} 步）=="
-python train_qlora.py --model "$MODEL" --data "$DATA" --max_steps "$STEPS" --out "${OUT}-smoke" --device_map "$DEVICE_MAP"
+python train_qlora.py --model "$MODEL" --data "$DATA" --max_steps "$STEPS" --out "${OUT}-smoke" --device_map "$DEVICE_MAP" --logging_steps "$LOG_STEPS" --max_length "$MAXLEN"
 
 if [ "$STEPS" -gt 0 ]; then
   echo

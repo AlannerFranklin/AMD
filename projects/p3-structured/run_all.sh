@@ -37,6 +37,8 @@ STATE="$ROOT/state.json"
 TRAIN_N="${TRAIN_N:-2000}"
 EVAL_N="${EVAL_N:-100}"
 SKIP_TRAIN="${SKIP_TRAIN:-0}"
+SAVE_STEPS="${SAVE_STEPS:-200}"      # 每 N 步存 checkpoint（长跑必须）
+RESUME="${RESUME:-0}"                # 1 = 从最新 checkpoint 续训
 FORCE="${FORCE:-0}"
 MODEL_ID="unsloth/Qwen2.5-32B-Instruct-bnb-4bit"
 
@@ -153,17 +155,26 @@ say "6/8 train（前 $TRAIN_N 条，1 epoch）"
 SUB="$ROOT/data/glaive_train_sub.jsonl"
 head -n "$TRAIN_N" "$DATA_TRAIN" > "$SUB"
 STEPS=$(( (TRAIN_N + 7) / 8 ))
-echo "  训练样本 $TRAIN_N，有效 batch 8 → 约 $STEPS 步 × 31 秒 ≈ $(( STEPS * 31 / 60 )) 分钟"
+ETA_MIN=$(( STEPS * 31 / 60 ))
+echo "  训练样本 $TRAIN_N，有效 batch 8 → 约 $STEPS 步 × 31 秒 ≈ $(( ETA_MIN / 60 ))h$(( ETA_MIN % 60 ))m"
+echo "  checkpoint：每 $SAVE_STEPS 步存一次（保留最近 2 个）；RESUME=$RESUME"
+if [ "$ETA_MIN" -gt 540 ]; then
+  warn "预计超过 9 小时：请确认实例自动销毁时间 ≥12 小时，否则会被回收"
+fi
 OUTDIR="$ROOT/out/glaive-lora"
 if [ -f "$OUTDIR/run_meta.json" ] && done_stage train; then
-  ok "训练产物已存在，跳过（FORCE=1 可重跑）"
+  ok "训练已完成，跳过（FORCE=1 可重跑）"
+elif [ -d "$OUTDIR" ] && [ "$(ls -d "$OUTDIR"/checkpoint-* 2>/dev/null | wc -l)" -gt 0 ]; then
+  warn "发现 $(ls -d "$OUTDIR"/checkpoint-* | wc -l) 个 checkpoint，自动续训"
+  RESUME=1
 else
   ( cd "$AMD/projects/p1-32b-qlora" && \
     HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 LOAD_WORKERS=sync \
-    timeout 25200 python train_qlora.py \
+    timeout 46800 python train_qlora.py \
       --model "$MODEL_DIR" --data "$SUB" --max_length 1024 \
-      --epochs 1 --logging_steps 10 --out "$OUTDIR" ) \
-    || die "训练失败（看上面报错；GPU 是否被 kill -9 弄坏？）"
+      --epochs 1 --logging_steps 10 --save_steps "$SAVE_STEPS" --resume "$RESUME" \
+      --out "$OUTDIR" ) \
+    || die "训练失败。若已有 checkpoint，可 RESUME=1 重跑本脚本续训（结果目录：$OUTDIR）"
   mark train
 fi
 [ -f "$OUTDIR/run_meta.json" ] && cat "$OUTDIR/run_meta.json"

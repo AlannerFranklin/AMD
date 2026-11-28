@@ -41,12 +41,14 @@ def build_cfg(args):
         "learning_rate": args.lr,
         "lr_scheduler_type": "cosine",
         "logging_steps": args.logging_steps,
-        "save_strategy": "no",
+        "save_strategy": "steps" if args.save_steps > 0 else "no",
         "bf16": True,
         "gradient_checkpointing": True,
         "optim": "adamw_torch",
         "report_to": "none",
         "dataset_text_field": "text",
+        "save_steps": args.save_steps if args.save_steps > 0 else 500,
+        "save_total_limit": 2,
         "disable_tqdm": False,          # 关键：默认会被禁掉，导致训练期间前端毫无输出、像卡死
         "warmup_steps": 5,
         "max_length": args.max_length,
@@ -136,6 +138,10 @@ def main():
     ap.add_argument("--lr", type=float, default=2e-4)
     ap.add_argument("--lora_r", type=int, default=16)
     ap.add_argument("--lora_alpha", type=int, default=32)
+    ap.add_argument("--save_steps", type=int, default=0,
+                    help="每多少步存一次 checkpoint（0=不存）。长跑必须设，比如 200")
+    ap.add_argument("--resume", choices=["0", "1"], default="0",
+                    help="1=从输出目录里最新的 checkpoint 续训")
     ap.add_argument("--device_map", choices=["single", "auto"], default="single",
                     help="single=整个模型压到 GPU0；auto=让 transformers 自己分片（加载路径不同，内存峰值更低）")
     args = ap.parse_args()
@@ -229,7 +235,7 @@ def main():
         tk["tokenizer"] = tok
     trainer = SFTTrainer(**tk)
 
-    trainer.train()
+    trainer.train(resume_from_checkpoint=True if args.resume == "1" else None)
     mem("训练结束")
 
     os.makedirs(args.out, exist_ok=True)

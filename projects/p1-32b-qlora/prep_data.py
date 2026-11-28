@@ -53,6 +53,10 @@ def to_messages(row):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dataset", default="m-a-p/COIG-CQIA", help="HuggingFace / ModelScope 数据集 id")
+    ap.add_argument("--config", default=None,
+                    help="数据集的子配置。COIG-CQIA 必须给：coig_pc / wiki / zhihu / finance / "
+                         "segmentfault / douban / exam / logi_qa / xhs / wikihow / ruozhiba / "
+                         "human_value / chinese_traditional")
     ap.add_argument("--local", help="本地文件（json/jsonl/parquet），给了就不下载")
     ap.add_argument("--split", default="train")
     ap.add_argument("--limit", type=int, default=5000, help="最多取多少条（先小规模跑通）")
@@ -68,7 +72,10 @@ def main():
             raw = raw.get("data") or raw.get("rows") or []
     else:
         from datasets import load_dataset
-        ds = load_dataset(args.dataset, split=args.split)
+        # COIG-CQIA 这类"多子集"数据集必须显式给 config，否则 datasets 直接报
+        # ValueError: Config name is missing.
+        ds = load_dataset(args.dataset, args.config, split=args.split) if args.config \
+            else load_dataset(args.dataset, split=args.split)
         raw = list(ds)
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)

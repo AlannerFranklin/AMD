@@ -17,8 +17,17 @@ OUT="${OUT:-/workspace/out/qlora}"
 STEPS="${STEPS:-20}"
 LIMIT="${LIMIT:-5000}"
 DATASET="${DATASET:-m-a-p/COIG-CQIA}"
+CONFIG="${CONFIG:-coig_pc}"          # COIG-CQIA 必须给子配置，否则 datasets 报 Config name is missing
 
 [ -z "$MODEL" ] && { echo "[fail] 请先 export MODEL=<模型目录或 id>"; exit 1; }
+# 给了绝对路径但目录不存在 —— 最常见的原因是模型还没下载成功
+case "$MODEL" in
+  /*) [ -e "$MODEL" ] || {
+        echo "[fail] 模型路径不存在：$MODEL"
+        echo "       先下载：pip install -U modelscope"
+        echo "               modelscope download --model Qwen/Qwen2.5-32B-Instruct --local_dir $MODEL"
+        exit 1; } ;;
+esac
 
 echo "== 0/3 环境检查 =="
 python - <<'PY'
@@ -35,8 +44,10 @@ echo "== 1/3 数据 =="
 if [ -f "$DATA" ]; then
   echo "  已有 $DATA（$(wc -l < "$DATA") 条），跳过准备"
 else
-  python prep_data.py --dataset "$DATASET" --limit "$LIMIT" --out "$DATA" || {
-    echo "[warn] 下载失败。改用本地文件：python prep_data.py --local <文件路径> --out $DATA"
+  python prep_data.py --dataset "$DATASET" --config "$CONFIG" --limit "$LIMIT" --out "$DATA" || {
+    echo "[warn] 下载失败。二选一："
+    echo "       a) 换子集：CONFIG=wiki bash run.sh   （可选：coig_pc / wiki / zhihu / finance / segmentfault / douban / exam / logi_qa / xhs / wikihow / ruozhiba）"
+    echo "       b) 用本地文件：python prep_data.py --local <文件路径> --out $DATA"
     exit 1
   }
 fi

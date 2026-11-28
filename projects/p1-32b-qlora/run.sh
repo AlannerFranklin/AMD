@@ -17,7 +17,7 @@ OUT="${OUT:-/workspace/out/qlora}"
 STEPS="${STEPS:-20}"
 LIMIT="${LIMIT:-5000}"
 DATASET="${DATASET:-m-a-p/COIG-CQIA}"
-CONFIG="${CONFIG:-coig_pc}"          # COIG-CQIA 必须给子配置，否则 datasets 报 Config name is missing
+CONFIG="${CONFIG:-coig_pc}"`nDEVICE_MAP="${DEVICE_MAP:-single}"   # 加载卡住时改成 auto：DEVICE_MAP=auto bash run.sh          # COIG-CQIA 必须给子配置，否则 datasets 报 Config name is missing
 
 [ -z "$MODEL" ] && { echo "[fail] 请先 export MODEL=<模型目录或 id>"; exit 1; }
 # 给了绝对路径但目录不存在 —— 最常见的原因是模型还没下载成功
@@ -68,7 +68,7 @@ fi
 head -2 "$DATA"
 
 echo "== 2/3 冒烟（${STEPS} 步）=="
-python train_qlora.py --model "$MODEL" --data "$DATA" --max_steps "$STEPS" --out "${OUT}-smoke"
+python train_qlora.py --model "$MODEL" --data "$DATA" --max_steps "$STEPS" --out "${OUT}-smoke" --device_map "$DEVICE_MAP"
 
 if [ "$STEPS" -gt 0 ]; then
   echo

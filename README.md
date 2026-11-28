@@ -95,6 +95,7 @@ docs/
   05-plan-300h.md    ★ 主计划：300 小时、能力边界、课程策略、阶段验收
   07-model-ids.md    已验证可用的模型仓库（32B/70B/14B，含大小与用途）
   09-optimization-backlog.md  ★ 问题清单与优化路线（每条都可做成项目）
+  10-rocm-certified.md  ★ ROCm 官方认证：5 模块 + 500 积分 + 你的备考路线
   ONEPAGER.md        一页纸速览（发给手机看的那份）
   ledger.md          积分台账（每次会话记一行）
   notes/             随手笔记（写文章和简历的原料）

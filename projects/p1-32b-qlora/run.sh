@@ -17,7 +17,8 @@ OUT="${OUT:-/workspace/out/qlora}"
 STEPS="${STEPS:-20}"
 LIMIT="${LIMIT:-5000}"
 DATASET="${DATASET:-m-a-p/COIG-CQIA}"
-CONFIG="${CONFIG:-coig_pc}"`nDEVICE_MAP="${DEVICE_MAP:-single}"   # 加载卡住时改成 auto：DEVICE_MAP=auto bash run.sh          # COIG-CQIA 必须给子配置，否则 datasets 报 Config name is missing
+CONFIG="${CONFIG:-coig_pc}"          # COIG-CQIA 必须给子配置，否则 datasets 报 Config name is missing
+DEVICE_MAP="${DEVICE_MAP:-single}"   # 加载卡住时改成 auto：DEVICE_MAP=auto bash run.sh
 
 [ -z "$MODEL" ] && { echo "[fail] 请先 export MODEL=<模型目录或 id>"; exit 1; }
 # 给了绝对路径但目录不存在 —— 最常见的原因是模型还没下载成功

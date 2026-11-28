@@ -162,16 +162,24 @@ def main():
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token
 
-    model = AutoModelForCausalLM.from_pretrained(
-        args.model,
+    load_kwargs = dict(
         quantization_config=bnb,
         device_map={"": 0} if args.device_map == "single" else "auto",
-        torch_dtype=torch.bfloat16,
         # LEGACY_LOAD=1 走旧式顺序加载：绕开 transformers 5.x 的多线程物化路径
-        # （在 ROCm 上实测会死锁：4 个 worker 卡在 _materialize_copy，显存不再增长）
         low_cpu_mem_usage=(os.environ.get("LEGACY_LOAD") != "1"),
         trust_remote_code=True,
     )
+    # 4bit 预量化权重在盘上是 uint8 打包的。若这里再传 torch_dtype=bfloat16，
+    # transformers 会对每个张量做 .to(dtype=bf16)，对 bnb 打包权重等于触发解包/重量化：
+    # 实测表现是 GPU 100%、显存卡在 ~17.7 GB、read_bytes 恒为 0。
+    # 所以 4bit 路径默认不传 dtype。
+    if os.environ.get("NO_DTYPE", "1" if use_4bit else "0") == "1":
+        print("[加载] 不传 torch_dtype（4bit 打包权重不做 dtype 转换）", flush=True)
+    else:
+        load_kwargs["torch_dtype"] = torch.bfloat16
+        print("[加载] torch_dtype=bfloat16", flush=True)
+
+    model = AutoModelForCausalLM.from_pretrained(args.model, **load_kwargs)
     print("[加载] from_pretrained 返回" + ("（LEGACY_LOAD=1 顺序加载）" if os.environ.get("LEGACY_LOAD") == "1" else "（多线程物化）"), flush=True)
     mem("加载完底座权重")
     if use_4bit:

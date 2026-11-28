@@ -71,6 +71,8 @@ def main():
     ap.add_argument("--lr", type=float, default=2e-4)
     ap.add_argument("--lora_r", type=int, default=16)
     ap.add_argument("--lora_alpha", type=int, default=32)
+    ap.add_argument("--device_map", choices=["single", "auto"], default="single",
+                    help="single=整个模型压到 GPU0；auto=让 transformers 自己分片（加载路径不同，内存峰值更低）")
     args = ap.parse_args()
 
     if not torch.cuda.is_available() or torch.version.hip is None:
@@ -95,8 +97,9 @@ def main():
     model = AutoModelForCausalLM.from_pretrained(
         args.model,
         quantization_config=bnb,
-        device_map={"": 0},
+        device_map={"": 0} if args.device_map == "single" else "auto",
         torch_dtype=torch.bfloat16,
+        low_cpu_mem_usage=True,
         trust_remote_code=True,
     )
     mem("加载完 4bit 权重")

@@ -40,6 +40,20 @@ print(f"  torch {torch.__version__} | hip {torch.version.hip}")
 PY
 echo "  模型: $MODEL"
 
+echo "== 磁盘检查 =="
+df -h /workspace | tail -1
+AVAIL_G=$(df -BG --output=avail /workspace 2>/dev/null | tail -1 | tr -dc '0-9')
+AVAIL_G=${AVAIL_G:-0}
+if [ "$AVAIL_G" -lt 8 ]; then
+  echo "[fail] /workspace 只剩 ${AVAIL_G}G，小于 8G。训练会写满盘导致实例被干掉。先清："
+  echo "       rm -f /workspace/swapfile        # 容器不给 swapon，这个文件只占空间"
+  echo "       du -sh /workspace/* | sort -h    # 找出大头"
+  exit 1
+fi
+if [ -f /workspace/swapfile ]; then
+  echo "[warn] 发现 /workspace/swapfile，容器不允许 swapon，它纯占空间，建议：rm -f /workspace/swapfile"
+fi
+
 echo "== 1/3 数据 =="
 if [ -f "$DATA" ]; then
   echo "  已有 $DATA（$(wc -l < "$DATA") 条），跳过准备"

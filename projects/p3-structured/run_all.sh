@@ -202,10 +202,26 @@ say "8/8 report"
 mkdir -p "$AMD/projects/p3-structured/results" "$AMD/projects/p3-structured/meta"
 cp "$RES"/glaive_*.summary.json "$AMD/projects/p3-structured/results/" 2>/dev/null
 cp "$OUTDIR/run_meta.json" "$AMD/projects/p3-structured/meta/" 2>/dev/null
-( cd "$AMD" && [ -d .git ] && git add -A && \
-  git -c user.name="${GIT_NAME:-runner}" -c user.email="${GIT_MAIL:-runner@local}" \
-    commit -q -m "pipeline 结果：$(date +%m%d-%H%M) base vs ft（$EVAL_N 题）" && \
-  for i in 1 2 3; do git push -q && break; sleep 6; done ) || warn "推 Git 失败，结果仍在 $AMD/projects/p3-structured/results/"
+# 尝试提交并推送（实例上通常没有 GitHub 凭据，push 会失败——所以必须优雅降级）
+if [ -d "$AMD/.git" ]; then
+  ( cd "$AMD" && git add -A && \
+    git -c user.name="${GIT_NAME:-runner}" -c user.email="${GIT_MAIL:-runner@local}" \
+      commit -q -m "pipeline 结果：$(date +%m%d-%H%M) base vs ft（$EVAL_N 题）" 2>/dev/null
+    GIT_TERMINAL_PROMPT=0 timeout 120 git push -q 2>/dev/null && echo "[OK] 已推送 Git" \
+      || warn "推 Git 失败（实例无 GitHub 凭据，正常）。结果已打包，见下一步。" )
+fi
+
+# 无论如何都打一个 tar 包，保证能从实例拷出来
+TAR="/workspace/glaive-results-$(date +%m%d-%H%M).tgz"
+tar -czf "$TAR" \
+  "$AMD"/docs/notes/REPORT-*.md \
+  "$AMD"/projects/p3-structured/results \
+  "$AMD"/projects/p3-structured/meta \
+  "$OUTDIR"/run_meta.json "$OUTDIR"/adapter_config.json \
+  "$RES"/glaive_*.summary.json \
+  "$LOG" 2>/dev/null
+echo "[OK] 结果包：$TAR ($(du -h "$TAR" 2>/dev/null | cut -f1))"
+echo "     拷回本机：scp -P <port> root@<host>:$TAR ."
 
 say "全部完成"
 echo "日志      $LOG"

@@ -101,10 +101,27 @@ AutoTokenizer.from_pretrained(BASE).save_pretrained("/workspace/out/glaive-merge
 | 日期 | adapter | 底座 | 数据 | 结果 | 位置 |
 |---|---|---|---|---|---|
 | 2026-11-28 | `qlora-smoke`（COIG 500 条，数据混合，结论已降级） | Qwen2.5-32B bnb-4bit | COIG-CQIA coig_pc 500 | 仅作链路验证 | 实例已销毁 |
-| **2026-11-29** | **`glaive-lora`（8156 条，正式结果）** | 同上 | Glaive 8156 | **严格 schema 93.05%** | `artifacts-1129-0837.tgz`（本机 + 待传 ModelScope） |
+| **2026-11-29** | **`glaive-lora`（8156 条，正式结果）** | 同上 | Glaive 8156 | **严格 schema 93.05%（906 题）** | 见下表 |
+
+### 2026-11-29 正式产物的存放位置
+
+本机目录：**`E:\AMD-artifacts\2026-11-29-glaive-8156\`**（含 `INDEX.md` 索引）
+
+| 文件 | 大小 | 内容 |
+|---|---|---|
+| `glaive-lora-adapter-1129.tgz` | 1397.5 MB | adapter **+ 2 个 checkpoint**（可续训） |
+| `glaive-lora.manifest.json` | <1 KB | 底座 id / LoRA 配置 / 权重 sha256 |
+| `results-906.tgz` | 202.6 MB | 906 题评估结果 + 报告 + 日志摘录 |
+| `results-100-sample.tgz` | 0.08 MB | 早期 100 题版本（历史） |
+
+**adapter 权重 sha256**（必须与 manifest 一致）：
+
+```
+ba96bb040bac74c13b6a82ac37e31d54b9d95ae9292710a26f24683c722f3329
+```
 
 **待办**：
 
-- [ ] 把 `glaive-lora` 的 manifest 与 sha256 填进本表
-- [ ] 上传 ModelScope 作为第三份备份
+- [ ] 第二份本机副本（另一块盘/网盘）——防单盘故障
+- [ ] 上传 ModelScope 作为第三份备份（1.4 GB 传不了 GitHub）
 - [ ] 下次开机做一次"恢复 + 复跑 100 题"，确认可复现性

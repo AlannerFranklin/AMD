@@ -127,6 +127,7 @@ tools/
   bootstrap.sh       实例内：依赖 + 代码 + 环境卡
   probe.py           实例内：实测带宽与算力
   vram_probe.py      实例内：测容器实际可用显存
+  artifacts.sh       实例内：每天打包/恢复中间产物（不传模型）
   alive.sh           实例内：判进程在算还是卡死（不依赖进度条）
   watch_training.sh  实例内：另一个终端实时看训练进度
 projects/            P1/P2 的代码（待开工）

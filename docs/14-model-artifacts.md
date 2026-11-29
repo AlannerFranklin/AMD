@@ -125,3 +125,18 @@ ba96bb040bac74c13b6a82ac37e31d54b9d95ae9292710a26f24683c722f3329
 - [ ] 第二份本机副本（另一块盘/网盘）——防单盘故障
 - [ ] 上传 ModelScope 作为第三份备份（1.4 GB 传不了 GitHub）
 - [ ] 下次开机做一次"恢复 + 复跑 100 题"，确认可复现性
+
+### 2026-11-29 追加产物（同日第二次训练）
+
+| 产物 | 说明 |
+|---|---|
+| `out/glaive-lora-2000` | 用 **2000 条**训练的 adapter（250 步），用于"数据量-效果"对照 |
+| 训练成本 | 峰值 23.65 GB · loss 0.3416 → 0.0981 · 约 2.0 小时 |
+| 评估状态 | 200 题评估跑到 **41/200** 被中断（实例时长用尽），支持断点续跑 |
+
+**已上传 ModelScope**（第二份备份，实例上拉取快）：
+
+- 仓库：`https://www.modelscope.ai/models/alannerfranklin/glaive-lora-qwen25-32b`
+- 内容：`results-906.tgz`（adapter + 数据 + 结果，212 MB）+ manifest + 模型卡
+
+**本机归档**：`E:\AMD-artifacts\2026-11-29-glaive-8156\`（含 INDEX.md）

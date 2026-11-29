@@ -74,7 +74,7 @@ def main():
             print(f"[warn] 难子集为空，试试 --min-args 2")
 
     # 额外：给出一个"多函数候选"的视角（如果 system 里函数数 ≥2）
-    print("\n提示：如果 system 里函数数普遍是 1，那"选错函数"这类失败在 Glaive 里本来就测不到；")
+    print("\n提示：如果 system 里的函数数普遍是 1，那么「选错函数」这类失败在 Glaive 里本身就测不到；")
     print("      要测它需要 BFCL 那类多函数候选的数据集。")
 
 

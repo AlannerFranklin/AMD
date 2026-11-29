@@ -72,6 +72,13 @@ def parse_call(text):
         except json.JSONDecodeError:
             obj = None
         if isinstance(obj, dict):
+            # 关键：必须同时有 arguments 键，否则可能把「内层参数对象」误当成调用。
+            # 反例（2026-11-29 实测）：
+            #   {"name": "create_user_profile", "arguments": '{"name": "John", "age": 25}'}
+            #   内层 {"name": "John", "age": 25} 没有 arguments 键，旧代码会误收，产出错误 gold。
+            if "arguments" not in obj:
+                idx = text.find("{", idx + 1)
+                continue
             nm = obj.get("name")
             if isinstance(nm, str) and nm.strip() and " " not in nm.strip():
                 args = obj.get("arguments")

@@ -68,12 +68,15 @@ def main():
         pass
 
     if strict_d is not None and sem_d is not None:
-        if strict_d > 0 and strict_d > sem_d + 10:
+        if strict_d > 0 and sem_d < 10:
             lines.append(
-                f"**严格 schema 正确率提升 {strict_d:+.1f} pt，而语义正确率只提升 {sem_d:+.1f} pt。**\n"
-                f"→ 说明这次 SFT 补的是**输出契约（schema 服从性）**，不是模型的基础能力。\n"
-                f"  这也解释了 base 模型的主要失败模式：它知道该调什么，但把任务当成"
-                f"「回答问题」而不是「发起调用」。\n")
+                f"**严格 schema 提升 {strict_d:+.1f} pt，语义几乎没变（{sem_d:+.1f} pt）。**\n"
+                f"→ 这是纯粹的**格式对齐**：模型本来就知道该调什么，只是不服从输出契约。\n")
+        elif strict_d > 0 and sem_d > 10:
+            lines.append(
+                f"**严格 schema 提升 {strict_d:+.1f} pt，语义也提升 {sem_d:+.1f} pt。**\n"
+                f"→ SFT **同时**改进了行为模式（该发起调用而不是作答）与输出契约（键名/层级/无前言）。\n"
+                f"  基线的主要失败是「把工具调用当成回答问题」——52% 的样本直接编造了函数返回值。\n")
         elif strict_d > 0:
             lines.append(
                 f"严格 schema {strict_d:+.1f} pt、语义 {sem_d:+.1f} pt，两者同步上升。\n"

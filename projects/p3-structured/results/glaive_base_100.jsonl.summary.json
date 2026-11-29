@@ -1,0 +1,17 @@
+{
+  "model": "/workspace/models/Qwen2.5-32B-bnb4bit",
+  "adapter": null,
+  "n": 100,
+  "parse_rate": 0.77,
+  "name_acc": 0.14,
+  "all_acc": 0.13,
+  "strict_acc": 0.0,
+  "sem_acc": 0.23,
+  "kinds": {
+    "not_dict": 23,
+    "named": 15,
+    "no_call": 52,
+    "args_only": 10
+  },
+  "lenient_args": false
+}

@@ -1,0 +1,17 @@
+{
+  "model": "/workspace/models/Qwen2.5-32B-bnb4bit",
+  "data": "/workspace/data/glaive_train_sub.jsonl",
+  "samples": 8156,
+  "max_length": 1024,
+  "batch": 1,
+  "accum": 8,
+  "effective_batch": 8,
+  "lora_r": 16,
+  "lr": 0.0002,
+  "peak_vram_gb": 23.67,
+  "first_loss": 0.5468377113342285,
+  "last_loss": 0.08454904556274415,
+  "torch": "2.10.0+rocm7.2.4.git3d3aa833",
+  "hip": "7.2.53211",
+  "device": "AMD Radeon Graphics"
+}

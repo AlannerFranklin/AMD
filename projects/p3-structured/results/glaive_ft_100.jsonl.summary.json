@@ -1,0 +1,15 @@
+{
+  "model": "/workspace/models/Qwen2.5-32B-bnb4bit",
+  "adapter": "/workspace/out/glaive-lora",
+  "n": 100,
+  "parse_rate": 0.99,
+  "name_acc": 0.97,
+  "all_acc": 0.9,
+  "strict_acc": 0.9,
+  "sem_acc": 0.9,
+  "kinds": {
+    "named": 99,
+    "not_dict": 1
+  },
+  "lenient_args": false
+}

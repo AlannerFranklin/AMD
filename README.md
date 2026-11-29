@@ -129,6 +129,7 @@ tools/
   vram_probe.py      实例内：测容器实际可用显存
   artifacts.sh       实例内：每天打包/恢复中间产物（不传模型）
   save_adapter.sh    实例内：归档 adapter + manifest + sha256（三要素绑定）
+  env_snapshot.py    实例内：记录确切软件版本（可复现性最后一环）
   eval_progress.sh   实例内：一步查看评估进度
   alive.sh           实例内：判进程在算还是卡死（不依赖进度条）
   watch_training.sh  实例内：另一个终端实时看训练进度

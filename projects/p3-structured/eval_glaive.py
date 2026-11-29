@@ -164,8 +164,36 @@ def main():
     n = ok_parse = ok_name = ok_all = ok_strict = ok_sem = 0
     from collections import Counter
     kinds = Counter()
-    with open(args.out, "w", encoding="utf-8") as f, torch.no_grad():
+
+    # 续跑：如果结果文件已有内容，统计已完成的题号并接着算（避免重头再跑）
+    done = {}
+    if os.path.isfile(args.out) and os.path.getsize(args.out) > 0:
+        with open(args.out, encoding="utf-8") as fr:
+            for line in fr:
+                try:
+                    r = json.loads(line)
+                    done[r["i"]] = r
+                except Exception:
+                    continue
+        if done:
+            print(f"[续跑] 已有 {len(done)} 题结果，将从断点继续", flush=True)
+
+    def acc_row(r):
+        return (int(bool(r.get("parse"))), int(bool(r.get("name_ok"))),
+                int(bool(r.get("all_ok"))), int(bool(r.get("strict_ok"))),
+                int(bool(r.get("sem_ok"))), r.get("kind", "unknown"))
+
+    for r in done.values():
+        p_, nm, al, st, sm, kd = acc_row(r)
+        ok_parse += p_; ok_name += nm; ok_all += al; ok_strict += st; ok_sem += sm
+        kinds[kd] += 1
+        n += 1
+
+    mode = "a" if done else "w"
+    with open(args.out, mode, encoding="utf-8") as f, torch.no_grad():
         for i, row in enumerate(rows):
+            if i in done:
+                continue
             msgs = row["messages"][:-1]                 # 去掉 gold assistant
             gold = json.loads(row["messages"][-1]["content"])
 
@@ -207,7 +235,7 @@ def main():
                                 "gold": gold, "pred": pred, "raw_pred": raw_pred, "gen": gen[:800]},
                                ensure_ascii=False) + "\n")
             f.flush()
-            if (i + 1) % 20 == 0:
+            if n % 20 == 0:
                 print(f"  {i+1}/{len(rows)}  JSON可解析 {ok_parse/n:.3f}  "
                       f"函数名 {ok_name/n:.3f}  端到端 {ok_all/n:.3f}", flush=True)
 

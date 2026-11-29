@@ -45,7 +45,11 @@ MODEL_ID="unsloth/Qwen2.5-32B-Instruct-bnb-4bit"
 mkdir -p "$ROOT"/{models,data,logs,out,results} 2>/dev/null
 TS=$(date +%Y%m%d-%H%M%S)
 LOG="$LOGDIR/pipeline-$TS.log"
-exec > >(tee -a "$LOG") 2>&1
+# 关键：不要用 tee。后台进程往 pty 写会被 SIGTTOU 挂起（页面关掉后 pty 消失），
+# 一旦 tee 停止，管道写满，python 的 print 就会永久阻塞（2026-11-29 实际踩过）。
+# 直接追加写入文件，彻底避开 pty。
+exec >> "$LOG" 2>&1
+echo "日志：$LOG"
 
 say()  { printf '\n\033[36m==> %s\033[0m\n' "$*"; }
 ok()   { printf '\033[32m[OK] %s\033[0m\n' "$*"; }

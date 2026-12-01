@@ -54,6 +54,10 @@ def main():
     ap.add_argument("--new-test", default="/workspace/data_v2/glaive_test.jsonl")
     ap.add_argument("--out", default="/workspace/results/rescore_ft_906.json")
     ap.add_argument("--show", type=int, default=8, help="最多展示多少条被改判的样本")
+    ap.add_argument("--align", choices=["index", "prompt"], default="index",
+                    help=("对齐方式。index=按行号（推荐：新旧数据由同一脚本按同一顺序生成）；"
+                          "prompt=按第一条用户消息（不安全：Glaive 里同一句用户请求大量重复，会撞库）"))
+    ap.add_argument("--diagnose", action="store_true", help="只打印对齐诊断，不改分")
     args = ap.parse_args()
 
     old = [json.loads(l) for l in open(args.old_test, encoding="utf-8") if l.strip()]
@@ -65,9 +69,34 @@ def main():
         except Exception:
             continue
 
-    new_by_prompt = {}
-    for row in (json.loads(l) for l in open(args.new_test, encoding="utf-8") if l.strip()):
-        new_by_prompt[first_user(row)] = row
+    new_rows = [json.loads(l) for l in open(args.new_test, encoding="utf-8") if l.strip()]
+
+    # 对齐诊断：同一句用户请求在 Glaive 里大量重复，用 prompt 当键会撞库
+    prompts = [first_user(r) for r in old]
+    uniq = len(set(prompts))
+    print(f"[对齐] old={len(old)} new={len(new_rows)} 唯一用户消息={uniq}")
+    if uniq < len(prompts):
+        print(f"[对齐] 注意：有 {len(prompts)-uniq} 条用户消息重复，因此 prompt 匹配不安全")
+
+    # 行号对齐校验：逐行比较用户消息是否一致
+    idx_ok = min(len(old), len(new_rows))
+    idx_mismatch = sum(1 for i in range(idx_ok) if first_user(old[i]) != first_user(new_rows[i]))
+    print(f"[对齐] 行号对齐下用户消息不一致的条数：{idx_mismatch} / {idx_ok}")
+    if args.diagnose:
+        print("[诊断] 结束（未改分）")
+        return
+
+    if args.align == "index":
+        if idx_mismatch > idx_ok * 0.02:
+            print(f"[对齐] 行号对齐不可信（{idx_mismatch} 条不一致），退回 prompt 匹配")
+            new_by_prompt = {first_user(r): r for r in new_rows}
+            use_index = False
+        else:
+            print("[对齐] 行号对齐可信，按 index 一一对应")
+            use_index = True
+    else:
+        new_by_prompt = {first_user(r): r for r in new_rows}
+        use_index = False
 
     n = matched = 0
     old_ok = new_ok = 0
@@ -81,7 +110,10 @@ def main():
             continue
         n += 1
         g_old = gold_of(row)
-        new_row = new_by_prompt.get(first_user(row))
+        if use_index:
+            new_row = new_rows[i] if i < len(new_rows) else None
+        else:
+            new_row = new_by_prompt.get(first_user(row))
         if new_row is None:
             unmatched += 1
             continue

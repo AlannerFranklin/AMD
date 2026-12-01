@@ -68,6 +68,7 @@ if [ -f "$RES/glaive_ft_906.jsonl" ]; then
       --old-test "$DATA_V1/glaive_test.jsonl" \
       --results  "$RES/glaive_ft_906.jsonl" \
       --new-test "$DATA_V2/glaive_test.jsonl" \
+      --align index \
       --out      "$RES/rescore_ft_906.json" ) || warn "重打分失败"
   ok "重打分完成"
 else

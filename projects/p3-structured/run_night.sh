@@ -17,6 +17,12 @@
 #   SKIP_TRAIN_MID=1  跳过 4000 条训练（时间不够时）
 set -uo pipefail
 
+# 关键：必须是真正的 export。
+# 用 ENV='A=1 B=2' 再 \ cmd 会因为变量展开后 A=1 不是赋值而报 
+# 'A=1: command not found'（2026-11-30 实际踩过）
+export HF_HUB_OFFLINE=1
+export TRANSFORMERS_OFFLINE=1
+
 ROOT=/workspace
 AMD="$ROOT/AMD"
 MODEL="$ROOT/models/Qwen2.5-32B-bnb4bit"
@@ -36,7 +42,7 @@ step(){ printf '\n\033[36m=== %s  [%s] ===\033[0m\n' "$*" "$(date +%H:%M:%S)"; }
 ok(){ printf '\033[32m[OK] %s\033[0m\n' "$*"; }
 warn(){ printf '\033[33m[warn] %s\033[0m\n' "$*"; }
 die(){ printf '\033[31m[fail] %s\033[0m\n' "$*"; exit 1; }
-ENV="HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1"
+
 
 echo "日志：$LOG"
 
@@ -70,7 +76,7 @@ fi
 
 step "3 任务2：续跑 2000 条 adapter 评估（修正标签，200 题）"
 if [ -d "$OUT/glaive-lora-2000" ]; then
-  ( cd "$AMD/projects/p3-structured" && $ENV timeout 3600 python eval_glaive.py \
+  ( cd "$AMD/projects/p3-structured" && timeout 3600 python eval_glaive.py \
       --model "$MODEL" --adapter "$OUT/glaive-lora-2000" \
       --data "$DATA_V2/glaive_test.jsonl" --limit 200 \
       --out "$RES/v2_2000_200.jsonl" ) || warn "2000 条评估失败"
@@ -84,7 +90,7 @@ if [ -f "$OUT/glaive-lora-clean/run_meta.json" ]; then
   ok "干净 adapter 已存在，跳过训练"
 else
   head -n "$CLEAN_N" "$DATA_V2/glaive_train.jsonl" > "$DATA_V2/glaive_train_${CLEAN_N}.jsonl"
-  ( cd "$AMD/projects/p1-32b-qlora" && $ENV LOAD_WORKERS=sync timeout 43200 \
+  ( cd "$AMD/projects/p1-32b-qlora" && LOAD_WORKERS=sync timeout 43200 \
       python train_qlora.py --model "$MODEL" \
       --data "$DATA_V2/glaive_train_${CLEAN_N}.jsonl" \
       --max_length 1024 --epochs 1 --logging_steps 20 --save_steps 0 \
@@ -94,11 +100,11 @@ fi
 
 step "5 干净 adapter 评估：200 题（曲线用）+ 906 题（主数字）"
 if [ -d "$OUT/glaive-lora-clean" ]; then
-  ( cd "$AMD/projects/p3-structured" && $ENV timeout 3600 python eval_glaive.py \
+  ( cd "$AMD/projects/p3-structured" && timeout 3600 python eval_glaive.py \
       --model "$MODEL" --adapter "$OUT/glaive-lora-clean" \
       --data "$DATA_V2/glaive_test.jsonl" --limit 200 \
       --out "$RES/v2_clean_200.jsonl" ) || warn "clean 200 题评估失败"
-  ( cd "$AMD/projects/p3-structured" && $ENV timeout 5400 python eval_glaive.py \
+  ( cd "$AMD/projects/p3-structured" && timeout 5400 python eval_glaive.py \
       --model "$MODEL" --adapter "$OUT/glaive-lora-clean" \
       --data "$DATA_V2/glaive_test.jsonl" \
       --out "$RES/v2_clean_906.jsonl" ) || warn "clean 906 题评估失败"
@@ -112,14 +118,14 @@ else
     ok "中点 adapter 已存在，跳过训练"
   else
     head -n "$MID_N" "$DATA_V2/glaive_train.jsonl" > "$DATA_V2/glaive_train_${MID_N}.jsonl"
-    ( cd "$AMD/projects/p1-32b-qlora" && $ENV LOAD_WORKERS=sync timeout 28800 \
+    ( cd "$AMD/projects/p1-32b-qlora" && LOAD_WORKERS=sync timeout 28800 \
         python train_qlora.py --model "$MODEL" \
         --data "$DATA_V2/glaive_train_${MID_N}.jsonl" \
         --max_length 1024 --epochs 1 --logging_steps 20 --save_steps 0 \
         --out "$OUT/glaive-lora-${MID_N}" ) || warn "中点训练失败"
   fi
   step "7 中点 adapter 评估（200 题，同口径）"
-  ( cd "$AMD/projects/p3-structured" && $ENV timeout 3600 python eval_glaive.py \
+  ( cd "$AMD/projects/p3-structured" && timeout 3600 python eval_glaive.py \
       --model "$MODEL" --adapter "$OUT/glaive-lora-${MID_N}" \
       --data "$DATA_V2/glaive_test.jsonl" --limit 200 \
       --out "$RES/v2_mid${MID_N}_200.jsonl" ) || warn "中点评估失败"

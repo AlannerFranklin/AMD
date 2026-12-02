@@ -41,8 +41,14 @@ step "0 前置检查"
 df -h /workspace | tail -1
 FREE=$(freeg); FREE=${FREE:-0}
 # 需要：bf16 底座 28G + 合并模型 28G + 现有 32B 19G + 余量
-[ "$FREE" -lt 80 ] && die "磁盘只剩 ${FREE}G，需要 ≥80G（bf16 底座 28G + 合并模型 28G + 32B 19G + 余量）"
+[ "$FREE" -lt 60 ] && die "磁盘只剩 ${FREE}G，需要 ≥60G（峰值：已用25G + bf16底座28G + 合并模型28G）"
 free -g | head -2
+
+step "0.5 清理已过期的旧包（保留今天的 artifacts-1202-*.tgz）"
+for f in "$ROOT"/artifacts-1129-*.tgz; do
+  [ -f "$f" ] && rm -f "$f" && ok "已删除旧包 $(basename "$f")"
+done
+df -h /workspace | tail -1
 
 step "1 下载 14B bf16 底座（约 28 GB）"
 if [ -f "$BASE/config.json" ] && [ "$(ls "$BASE"/*.safetensors 2>/dev/null | wc -l)" -ge 1 ]; then

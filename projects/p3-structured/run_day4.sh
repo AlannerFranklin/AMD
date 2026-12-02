@@ -51,7 +51,7 @@ step "=== A1 构造干扰函数测试集（k=2,3）==="
     --outdir "$DATA" --k 2 3 ) || die "干扰集构造失败"
 
 step "=== A2 14B 合并模型：k=1（基线）/ k=2 / k=3，各 200 题 ==="
-evalrun "$M14" - "$DATA/glaive_test.jsonl"        200 "$RES/k1_14b_200.jsonl"
+evalrun "$M14" - "$DATA/glaive_test_k1.jsonl"     200 "$RES/k1_14b_200.jsonl"
 evalrun "$M14" - "$DATA/glaive_test_k2.jsonl"     200 "$RES/k2_14b_200.jsonl"
 evalrun "$M14" - "$DATA/glaive_test_k3.jsonl"     200 "$RES/k3_14b_200.jsonl"
 

@@ -37,3 +37,19 @@ modelscope download --model <id> --local_dir /workspace/models/<短名>
 
 **下之前先 `df -h /workspace`**：100 GiB 是硬上限，超了实例直接被回收。
 一次只放一个模型，换模型前先删旧的。
+
+### 14B 4bit（2026-12-02 用 ModelScope API 确认可用）
+
+| repo id | 大小 | 说明 |
+|---|---|---|
+| `unsloth/Qwen2.5-14B-Instruct-bnb-4bit` | **8.4 GB**（2 个 safetensors，4bit/U8+BF16） | 14B 对照实验用；底座 `Qwen/Qwen2.5-14B-Instruct`，apache-2.0 |
+
+**验证方法（推荐）**：直接查 API，不要用 `git ls-remote`：
+
+```bash
+curl -s https://www.modelscope.cn/api/v1/models/unsloth/Qwen2.5-14B-Instruct-bnb-4bit | head -c 300
+# 返回 {"Code":200,...} 就是存在
+```
+
+> `git ls-remote https://www.modelscope.cn/<id>.git` 对不存在的 id 和存在的 id 都返回失败，
+> 不能用作存在性判断（2026-12-02 踩过）。

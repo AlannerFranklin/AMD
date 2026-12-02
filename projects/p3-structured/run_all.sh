@@ -142,7 +142,7 @@ if [ -f "$BASE_OUT.summary.json" ] && done_stage eval_base; then
   ok "基线已有结果，跳过"
 else
   ( cd "$AMD/projects/p3-structured" && \
-    timeout 3600 python eval_glaive.py --model "$MODEL_DIR" --data "$DATA_TEST" \
+    python eval_glaive.py --model "$MODEL_DIR" --data "$DATA_TEST" \
       --limit "$EVAL_N" --out "$BASE_OUT" ) || warn "基线评估超时或失败，继续（后面报告会标注）"
   mark eval_base
 fi
@@ -174,7 +174,7 @@ elif [ -d "$OUTDIR" ] && [ "$(ls -d "$OUTDIR"/checkpoint-* 2>/dev/null | wc -l)"
 else
   ( cd "$AMD/projects/p1-32b-qlora" && \
     HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 LOAD_WORKERS=sync \
-    timeout 46800 python train_qlora.py \
+    python train_qlora.py \
       --model "$MODEL_DIR" --data "$SUB" --max_length 1024 \
       --epochs 1 --logging_steps 10 --save_steps "$SAVE_STEPS" --resume "$RESUME" \
       --out "$OUTDIR" ) \
@@ -187,7 +187,7 @@ ok "训练完成"
 say "7/8 eval-ft（同 $EVAL_N 题）"
 FT_OUT="$RES/glaive_ft_100.jsonl"
 ( cd "$AMD/projects/p3-structured" && \
-  timeout 3600 python eval_glaive.py --model "$MODEL_DIR" --adapter "$OUTDIR" \
+  python eval_glaive.py --model "$MODEL_DIR" --adapter "$OUTDIR" \
     --data "$DATA_TEST" --limit "$EVAL_N" --out "$FT_OUT" ) || warn "微调后评估失败"
 mark eval_ft
 ok "微调后评估完成"

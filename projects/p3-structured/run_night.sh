@@ -33,7 +33,10 @@ OUT="$ROOT/out"
 LOGDIR="$ROOT/logs"
 CLEAN_N="${CLEAN_N:-8156}"
 MID_N="${MID_N:-4000}"
-SKIP_TRAIN_MID="${SKIP_TRAIN_MID:-0}"
+SKIP_TRAIN_MID=${SKIP_TRAIN_MID:-0}
+# 评估超时：原来写死 5400（90 分钟），实测 906 题在这台机器上要 ~2 小时会被砍断。
+# 改成可配置的 4 小时；CPU 只做守门，不要当成性能假设。
+EVAL_TIMEOUT=${EVAL_TIMEOUT:-14400}
 mkdir -p "$RES" "$LOGDIR" "$DATA_V2"
 
 LOG="$LOGDIR/night-$(date +%m%d-%H%M).log"
@@ -77,7 +80,7 @@ fi
 
 step "3 任务2：续跑 2000 条 adapter 评估（修正标签，200 题）"
 if [ -d "$OUT/glaive-lora-2000" ]; then
-  ( cd "$AMD/projects/p3-structured" && timeout 3600 python eval_glaive.py \
+  ( cd "$AMD/projects/p3-structured" && timeout "$EVAL_TIMEOUT" python eval_glaive.py \
       --model "$MODEL" --adapter "$OUT/glaive-lora-2000" \
       --data "$DATA_V2/glaive_test.jsonl" --limit 200 \
       --out "$RES/v2_2000_200.jsonl" ) || warn "2000 条评估失败"
@@ -101,11 +104,11 @@ fi
 
 step "5 干净 adapter 评估：200 题（曲线用）+ 906 题（主数字）"
 if [ -d "$OUT/glaive-lora-clean" ]; then
-  ( cd "$AMD/projects/p3-structured" && timeout 3600 python eval_glaive.py \
+  ( cd "$AMD/projects/p3-structured" && timeout "$EVAL_TIMEOUT" python eval_glaive.py \
       --model "$MODEL" --adapter "$OUT/glaive-lora-clean" \
       --data "$DATA_V2/glaive_test.jsonl" --limit 200 \
       --out "$RES/v2_clean_200.jsonl" ) || warn "clean 200 题评估失败"
-  ( cd "$AMD/projects/p3-structured" && timeout 5400 python eval_glaive.py \
+  ( cd "$AMD/projects/p3-structured" && timeout "$EVAL_TIMEOUT" python eval_glaive.py \
       --model "$MODEL" --adapter "$OUT/glaive-lora-clean" \
       --data "$DATA_V2/glaive_test.jsonl" \
       --out "$RES/v2_clean_906.jsonl" ) || warn "clean 906 题评估失败"
@@ -126,7 +129,7 @@ else
         --out "$OUT/glaive-lora-${MID_N}" ) || warn "中点训练失败"
   fi
   step "7 中点 adapter 评估（200 题，同口径）"
-  ( cd "$AMD/projects/p3-structured" && timeout 3600 python eval_glaive.py \
+  ( cd "$AMD/projects/p3-structured" && timeout "$EVAL_TIMEOUT" python eval_glaive.py \
       --model "$MODEL" --adapter "$OUT/glaive-lora-${MID_N}" \
       --data "$DATA_V2/glaive_test.jsonl" --limit 200 \
       --out "$RES/v2_mid${MID_N}_200.jsonl" ) || warn "中点评估失败"

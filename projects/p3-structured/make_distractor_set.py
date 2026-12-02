@@ -65,6 +65,20 @@ def main():
     with open(args.test, encoding="utf-8") as f:
         tests = [json.loads(line) for line in f if line.strip()]
 
+    # 先写 k=1 基线文件：与 k=2/3 严格同一批样本（内容不变），否则三组不可比
+    k1_path = os.path.join(args.outdir, "glaive_test_k1.jsonl")
+    kept = []
+    with open(args.test, encoding="utf-8") as f:
+        for line in f:
+            row = json.loads(line)
+            sysmsg = next((m["content"] for m in row["messages"] if m["role"] == "system"), "")
+            if extract_tool(sysmsg):
+                kept.append(row)
+    with open(k1_path, "w", encoding="utf-8") as g:
+        for row in kept:
+            g.write(json.dumps(row, ensure_ascii=False) + "\n")
+    print(f"k=1 baseline (extendable subset): {len(kept)} rows -> {k1_path}")
+
     for k in args.k:
         out = os.path.join(args.outdir, f"glaive_test_k{k}.jsonl")
         made = skipped = 0

@@ -15,13 +15,22 @@ import json
 import os
 
 
+_IDS = {"n": 0}
+
+
+def _next_id():
+    _IDS["n"] += 1
+    return f"cell-{_IDS['n']:02d}"
+
+
 def md(text):
-    return {"cell_type": "markdown", "metadata": {}, "source": text.strip("\n").splitlines(keepends=True)}
+    return {"cell_type": "markdown", "id": _next_id(), "metadata": {},
+            "source": text.strip("\n").splitlines(keepends=True)}
 
 
 def code(text):
-    return {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [],
-            "source": text.strip("\n").splitlines(keepends=True)}
+    return {"cell_type": "code", "id": _next_id(), "execution_count": None, "metadata": {},
+            "outputs": [], "source": text.strip("\n").splitlines(keepends=True)}
 
 
 CELLS = [

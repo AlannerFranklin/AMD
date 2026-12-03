@@ -18,6 +18,7 @@
 | **32B QLoRA 完整 epoch** | ✅ | 63 步 / 32 分 13 秒 / 30.69 s/it / 峰值 24.15 GB（COIG 500 条） |
 | **Glaive 函数调用微调（8156 条）** | ✅ | **1020 步 / 8h18m / 29.31 s/it / 峰值 23.67 GB**；严格 schema **0%→93.05%**（906 题全量，[报告](docs/notes/2026-11-29-glaive-finetune-result.md)） |
 | **14B vs 32B / 选择能力 / 吞吐** | ✅ | 14B 96.5% ≥ 32B 95.0%（3 候选）；bs2 训练 −29% 精度不变；14B 推理 12.1 vs 32B 3.4 tok/s（[报告](docs/notes/2026-12-02-day4-results.md)） |
+| **定向过采样消融** | ✅阴性 | 过采样 3× 后准确率 **0.9350 → 0.9350**（完全无效）；据错误分类定位到"数据规范问题"，推出 `normalize_targets.py`（[报告](docs/notes/2026-12-03-oversampling-negative.md)） |
 | 关键结论 | — | **32B 必须用预量化 4bit（19 G）**；现场量化 66 G FP16 会撑爆内存；训练吞吐 ≈ 80 token/s（≈15% 峰值） |
 
 踩坑全记录：[docs/notes/2026-11-28-troubleshooting.md](docs/notes/2026-11-28-troubleshooting.md)

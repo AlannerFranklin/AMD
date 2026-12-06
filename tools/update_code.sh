@@ -55,3 +55,14 @@ grep -q "exec >>" projects/p3-structured/run_all.sh && echo "  [OK] run_all 已�
 echo
 if [ "$MISS" = "0" ]; then ok "代码已是最新，可以开始跑实验"; else warn "有文件缺失或版本过旧，检查上一步的网络"; fi
 echo "提示：实例上没有 GitHub 凭据，push 一定会失败——结果用 tools/artifacts.sh 打包带出。"
+say "6 torch 保护检查（防止 pip 装包把 ROCm torch 换掉）"
+python - <<'PY'
+import sys, torch
+if torch.version.hip is None:
+    print("  [fail] torch 不是 ROCm 版！当前：", torch.__version__)
+    print("         常见原因：pip install vllm / 新版 accelerate 会顺手装 CUDA 版 torch")
+    print("         处理：销毁实例重建（镜像里的 ROCm torch 是定制构建，装不回来）")
+    sys.exit(1)
+print(f"  [OK] torch {torch.__version__} | hip {torch.version.hip}")
+PY
+[ $? -ne 0 ] && warn "torch 已损坏，建议重建实例"

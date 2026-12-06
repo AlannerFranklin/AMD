@@ -81,3 +81,29 @@ cat /proc/$P/stat | awk '{print "utime="$14}'; sleep 10; cat /proc/$P/stat | awk
 3. `HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1` 再跑
 4. 不看进度条，看 `utime` 和状态栏的 GPU/VRAM
 5. 每 5 步一行 loss，第一行要等 3–8 分钟，**别中断**
+---
+
+## GPU 进入坏状态（第三次，2026-12-06）
+
+**症状**：任何 `torch.ones(..., device="cuda")` 都挂住不返回，但 `rocm-smi` 仍显示 GPU 100% 占用。
+
+**这次怎么触发的**：`tools/bench_infer.py`（transformers.generate 加载 14B 4bit + adapter 做批量推理）
+在阶段 A 卡住，日志 9 小时没更新；`pkill` 掉进程后 GPU 就再也没恢复。
+
+**判断方法（10 秒）**：
+
+```bash
+python -c "import torch; print(torch.ones(4096, device='cuda').sum().item())"
+```
+
+秒回 `4096.0` = 好的；挂住要 Ctrl-C = 坏了。
+
+**处理**：`rocm-smi --gpureset -d 0` 值得试一次（容器里通常没权限），否则**只能重建实例**。
+
+**教训**：
+
+1. **推理类脚本（加载大模型 + generate）在这张卡上不可靠**，必须有进度输出，
+   否则挂死无法察觉。`bench_infer.py` 就缺这一条。
+2. 长任务要分阶段打日志：本次阶段 A 挂死，导致后面 B/C 全部没跑到。
+   **价值低的阶段应放到最后**，别放在开头。
+3. `pkill`（SIGTERM）不保证能安全收尾；对停在 kernel 里的进程，杀完 GPU 可能就废了。
